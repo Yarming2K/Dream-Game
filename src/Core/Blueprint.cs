@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -14,6 +15,11 @@ public sealed class BlueprintBlock
 
     /// <summary>Orientation index, 0-23. See <see cref="Orientations"/>.</summary>
     [JsonPropertyName("o")] public int O { get; set; }
+
+    /// <summary>The shape that made this block (see <see cref="BlueprintShape"/>), or 0 for a block placed on its own.</summary>
+    [JsonPropertyName("s")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int Shape { get; set; }
 
     [JsonIgnore] public Int3 Cell => new(X, Y, Z);
 
@@ -50,6 +56,11 @@ public sealed class Blueprint
     [JsonPropertyName("overlay")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string Overlay { get; set; }
+
+    /// <summary>Its shapes, still editable (see <see cref="Shaping"/>); their blocks are in <see cref="Blocks"/> too, carrying their ids.</summary>
+    [JsonPropertyName("shapes")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<BlueprintShape> Shapes { get; set; }
 
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = false };
 
@@ -105,6 +116,17 @@ public sealed class Blueprint
 
         if (overlaps > 0) problems?.Add($"{overlaps} overlapping block(s) were skipped.");
 
+        // Shapes: drop any that make no sense, and treat blocks of a shape that isn't there as plain blocks.
+        if (bp.Shapes != null)
+        {
+            bp.Shapes.RemoveAll(sh => sh == null || sh.Id <= 0 || !BlockCatalog.TryGet(sh.Block ?? "", out BlockDef pd) || !Carver.CanCarve(pd));
+            if (bp.Shapes.Count == 0) bp.Shapes = null;
+        }
+
+        var shapeIds = new HashSet<int>(bp.Shapes?.Select(sh => sh.Id) ?? Enumerable.Empty<int>());
+        foreach (BlueprintBlock b in kept)
+            if (b.Shape != 0 && !shapeIds.Contains(b.Shape)) b.Shape = 0;
+
         foreach (string id in unknown) problems?.Add($"Unknown block type '{id}' was skipped.");
         bp.Blocks = kept;
         bp.Format = CurrentFormat;
@@ -135,7 +157,7 @@ public sealed class Blueprint
         var bp = new Blueprint { Name = name };
         var anchors = new HashSet<Int3>();
         foreach (BlueprintBlock b in blocks)
-            if (anchors.Add(b.Cell)) bp.Blocks.Add(new BlueprintBlock(b.Id, b.Cell, b.O));
+            if (anchors.Add(b.Cell)) bp.Blocks.Add(new BlueprintBlock(b.Id, b.Cell, b.O) { Shape = b.Shape });
         // Stable order keeps saved files tidy and diffs small.
         bp.Blocks.Sort((a, c) =>
         {
@@ -152,6 +174,7 @@ public sealed class Blueprint
         Blueprint c = FromCellMap(Name, Blocks);
         c.Paint = Paint;
         c.Overlay = Overlay;
+        c.Shapes = Shapes?.Select(sh => sh.Clone()).ToList();
         return c;
     }
 }

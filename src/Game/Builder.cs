@@ -125,6 +125,11 @@ public partial class Builder : Node3D
         public Int3 Cell;
         public BlueprintBlock Before;
         public BlueprintBlock After;
+
+        /// <summary>A change to a shape's record rather than a cell (see BuilderShapes): the shape before and after (null: none).</summary>
+        public bool IsShape;
+        public int ShapeId;
+        public BlueprintShape ShapeBefore, ShapeAfter;
     }
 
     private readonly Stack<List<Change>> _undo = new();
@@ -179,6 +184,8 @@ public partial class Builder : Node3D
         AddChild(_comMarker);
         _flightMarks = new Node3D { Name = "FlightMarks", Visible = false };
         AddChild(_flightMarks);
+        _shapeMarks = new Node3D { Name = "ShapeMarks", Visible = false };
+        AddChild(_shapeMarks);
 
         // Ships: where the sea will come up to, so you can see what's under water.
         _waterline = new MeshInstance3D
@@ -502,7 +509,18 @@ public partial class Builder : Node3D
         List<Change> changes = from.Pop();
         bool animate = changes.Count <= 24;
         IEnumerable<Change> order = redo ? changes : Enumerable.Reverse(changes);
-        foreach (Change ch in order) SetCell(ch.Cell, redo ? ch.After : ch.Before, animate);
+        foreach (Change ch in order)
+        {
+            if (!ch.IsShape)
+            {
+                SetCell(ch.Cell, redo ? ch.After : ch.Before, animate);
+                continue;
+            }
+
+            BlueprintShape shape = redo ? ch.ShapeAfter : ch.ShapeBefore;
+            if (shape == null) _shapes.Remove(ch.ShapeId);
+            else _shapes[ch.ShapeId] = shape.Clone();
+        }
         to.Push(changes);
         Sfx.Play2D(this, SoundId.Tick, -6f, redo ? 1.15f : 0.9f);
     }
@@ -510,10 +528,19 @@ public partial class Builder : Node3D
     private void LoadBlueprint(Blueprint bp, bool recordUndo = true, bool animate = false)
     {
         var changes = new List<Change>();
+        if (_shaping) CancelShape();
         foreach (Int3 a in _blocks.Keys.ToList()) RemoveOne(a, changes, false);
+        foreach ((int id, BlueprintShape old) in _shapes) changes.Add(new Change { IsShape = true, ShapeId = id, ShapeBefore = old.Clone() });
+        _shapes.Clear();
+        foreach (BlueprintShape sh in bp.Shapes ?? new List<BlueprintShape>())
+        {
+            _shapes[sh.Id] = sh.Clone();
+            changes.Add(new Change { IsShape = true, ShapeId = sh.Id, ShapeAfter = sh.Clone() });
+        }
+
         foreach (BlueprintBlock b in bp.Blocks)
         {
-            var copy = new BlueprintBlock(b.Id, b.Cell, b.O);
+            var copy = new BlueprintBlock(b.Id, b.Cell, b.O) { Shape = _shapes.ContainsKey(b.Shape) ? b.Shape : 0 };
             if (!BlockCatalog.TryGet(b.Id, out BlockDef def) || !Fits(def, b.Cell, b.O)) continue;
             changes.Add(new Change { Cell = b.Cell, Before = null, After = copy });
             SetCell(b.Cell, copy, animate);
@@ -532,6 +559,7 @@ public partial class Builder : Node3D
         Blueprint bp = Blueprint.FromCellMap(_name, _blocks.Values);
         bp.Paint = _paint;
         bp.Overlay = _overlay;
+        bp.Shapes = _shapes.Count > 0 ? _shapes.Values.OrderBy(sh => sh.Id).Select(sh => sh.Clone()).ToList() : null;
         return bp;
     }
 
@@ -682,6 +710,20 @@ public partial class Builder : Node3D
                 _goalDist = Mathf.Clamp(_goalDist * 1.12f, 3f, 700f);
                 _camTravel += 0.15f;
                 break;
+            case MouseButton.Left when _shaping:
+                if (mb.Pressed && !OverUi())
+                {
+                    int handle = ShapeHandleAt(mb.Position);
+                    if (handle >= 0) StartShapeDrag(handle, mb.Position);
+                    else FinishShape(); // clicking back into the design keeps the shape
+                }
+                else if (!mb.Pressed && _shapeHandle >= 0)
+                {
+                    _shapeHandle = -1;
+                    UpdateShapeMarks();
+                }
+
+                break;
             case MouseButton.Left when _carving:
                 // Clicking back into the design keeps the carve.
                 if (mb.Pressed && !OverUi()) FinishCarve();
@@ -782,6 +824,10 @@ public partial class Builder : Node3D
             _goalTarget += (-b.X * mm.Relative.X + b.Y * mm.Relative.Y) * _dist * 0.0016f;
             _camTravel += mm.Relative.Length() * 0.004f;
         }
+        else if (_shaping && _shapeHandle >= 0)
+        {
+            DragShapeHandle(mm.Position);
+        }
         else if (_boxActive)
         {
             if (BoxCorner(out Int3 corner)) _boxEnd = corner;
@@ -799,6 +845,20 @@ public partial class Builder : Node3D
     {
         bool ctrl = k.CtrlPressed || k.MetaPressed;
         int dir = k.ShiftPressed ? -1 : 1;
+        if (_shaping)
+        {
+            switch (k.PhysicalKeycode)
+            {
+                case Key.Enter or Key.KpEnter:
+                    FinishShape();
+                    return;
+                case Key.Escape:
+                case Key.Z when ctrl:
+                    CancelShape();
+                    return;
+            }
+        }
+
         if (_carving)
         {
             switch (k.PhysicalKeycode)
@@ -1294,6 +1354,7 @@ public partial class Builder : Node3D
     private void SetBoxMode(BoxMode mode)
     {
         if (_carving) FinishCarve();
+        if (_shaping) FinishShape();
         _boxMode = mode;
         _boxActive = false;
         if (_boxButton != null)
@@ -1308,7 +1369,7 @@ public partial class Builder : Node3D
             BoxMode.Hollow => "Hollow box: drag out a box to build just its walls, floor and roof (a hull in one go).",
             BoxMode.Clear => "Box clear: drag out a box to remove everything in it.",
             BoxMode.Copy => "Box copy: drag out a box round what you want to copy. Then click to paste it (R T G turn it, H flips it).",
-            BoxMode.Carve => "Carve: drag out a box round part of the design (a turret, a hull, a nose, a bow). Its edges are rounded or bevelled, any size; the panel says how.",
+            BoxMode.Carve => "Shape: drag a box in empty space to make a shape you keep changing (drag its handles, set its edges). Drag one round plating already there to carve it. Click a shape to change it.",
             _ => "Box tool off.",
         });
         Sfx.Play2D(this, SoundId.Tick, -6f, 0.8f + 0.1f * (int)mode);
@@ -1342,7 +1403,7 @@ public partial class Builder : Node3D
         _boxPreview.Position = center;
         _boxPreview.Scale = dims.G() * Conv.CS + Vector3.One * 0.02f;
         _boxLabel.Position = center + Vector3.Up * (dims.Y * Conv.CS * 0.5f + 0.6f);
-        string what = _boxMode switch { BoxMode.Clear => "clear", BoxMode.Hollow => "hollow", BoxMode.Copy => "copy", BoxMode.Carve => "carve", _ => "fill" };
+        string what = _boxMode switch { BoxMode.Clear => "clear", BoxMode.Hollow => "hollow", BoxMode.Copy => "copy", BoxMode.Carve => "shape / carve", _ => "fill" };
         _boxLabel.Text = $"{what}  {dims.X} × {dims.Y} × {dims.Z}  ({dims.X * Conv.CS:0.#} × {dims.Y * Conv.CS:0.#} × {dims.Z * Conv.CS:0.#} m)";
         _boxLabel.Modulate = _boxMode == BoxMode.Clear ? new Color(1f, 0.6f, 0.55f) : new Color(0.8f, 1f, 0.85f);
     }
@@ -1363,7 +1424,19 @@ public partial class Builder : Node3D
         bool Inside(Int3 c, Int3 a, Int3 b) => c.X >= a.X && c.Y >= a.Y && c.Z >= a.Z && c.X <= b.X && c.Y <= b.Y && c.Z <= b.Z;
         if (_boxMode == BoxMode.Carve)
         {
-            StartCarve(lo, hi);
+            if (lo == hi && _cells.TryGetValue(lo, out BlueprintBlock clicked) && clicked.Shape != 0 && _shapes.ContainsKey(clicked.Shape))
+            {
+                EditShape(clicked.Shape);
+                return;
+            }
+
+            bool plating = false;
+            for (int x = lo.X; x <= hi.X && !plating; x++)
+            for (int y = lo.Y; y <= hi.Y && !plating; y++)
+            for (int z = lo.Z; z <= hi.Z && !plating; z++)
+                plating = _cells.TryGetValue(new Int3(x, y, z), out BlueprintBlock pb) && pb.Shape == 0 && Carver.CanCarve(DefOf(pb));
+            if (plating) StartCarve(lo, hi);
+            else StartNewShape(lo, hi);
             return;
         }
 
@@ -1597,8 +1670,8 @@ public partial class Builder : Node3D
         _boxButton.ToggleMode = true;
         tools.AddChild(_boxButton);
         tools.AddChild(Ui.Button("COPY · CTRL C", () => SetBoxMode(BoxMode.Copy), "Copy (Ctrl+C): drag out a box round part of the design, then click to paste it", "Pill"));
-        tools.AddChild(Ui.Button("CARVE · K", () => SetBoxMode(_boxMode == BoxMode.Carve ? BoxMode.Off : BoxMode.Carve),
-            "Carve (K): drag out a box round a turret, hull, nose or bow, then round or bevel its edges to any size", "Pill"));
+        tools.AddChild(Ui.Button("SHAPE · K", () => SetBoxMode(_boxMode == BoxMode.Carve ? BoxMode.Off : BoxMode.Carve),
+            "Shape (K): drag a box in empty space to make a shape you keep changing (a body, a nose, a strake); round a box of plating already there to carve it; click a shape to change it", "Pill"));
         _mirrorButton = Ui.Button("MIRROR · M", () => SetMirror(!_mirror), "Build both sides at once (M)", "Pill");
         _mirrorButton.ToggleMode = true;
         tools.AddChild(_mirrorButton);
@@ -1620,6 +1693,13 @@ public partial class Builder : Node3D
         _carvePanel.GrowHorizontal = Control.GrowDirection.Both;
         _carvePanel.GrowVertical = Control.GrowDirection.Begin;
         _carvePanel.OffsetBottom = -100;
+
+        _shapePanel = BuildShapePanel();
+        root.AddChild(_shapePanel);
+        _shapePanel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterBottom);
+        _shapePanel.GrowHorizontal = Control.GrowDirection.Both;
+        _shapePanel.GrowVertical = Control.GrowDirection.Begin;
+        _shapePanel.OffsetBottom = -100;
 
         _armorLegend = BuildArmorLegend();
         root.AddChild(_armorLegend);
@@ -1685,7 +1765,7 @@ public partial class Builder : Node3D
         "[cell]V[/cell][cell]next shape, for armor and glazing: slope, shallow slope (two blocks), outer and inner corners, rounded edge, half block, plate, octagon (Shift goes back)[/cell]" +
         "[cell]M[/cell][cell]mirror mode: build both sides at once[/cell]" +
         "[cell]B[/cell][cell]box tool: drag out a box to fill it, build a hollow shell (a hull in one go), or clear it. Mouse wheel while dragging makes it taller[/cell]" +
-        "[cell]K[/cell][cell]carve: drag out a box round a turret, hull, nose or bow; its plating's edges are rounded or bevelled, any size. The panel picks round or bevel, which edges, how far down and in, and a front/back stretch. Enter keeps it, Esc puts it back[/cell]" +
+        "[cell]K[/cell][cell]shape: drag a box in empty space and it becomes a shape you keep changing: drag the handles on its faces to stretch it, and set its edges (round or bevel, how far down and in, a front/back stretch), hollow, a flat row for wings, both sides. Click a shape to change it again; Bake makes it plain blocks. A box round plating already there carves it instead. Enter keeps it, Esc puts it back[/cell]" +
         "[cell]1-9,  [ ][/cell][cell]pick a block / switch category[/cell]" +
         "[cell]Ctrl+Z / Ctrl+Y[/cell][cell]undo / redo[/cell]" +
         "[/table]\n" +

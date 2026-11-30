@@ -57,7 +57,7 @@ public partial class Builder
             for (int z = a.Z; z <= b.Z; z++)
                 if (_cells.TryGetValue(new Int3(x, y, z), out BlueprintBlock bb) && bb.Cell == new Int3(x, y, z))
                     _carveBefore[bb.Cell] = bb;
-        if (!_carveBefore.Values.Any(b => Carver.CanCarve(DefOf(b))))
+        if (!_carveBefore.Values.Any(b => b.Shape == 0 && Carver.CanCarve(DefOf(b))))
         {
             Toast("Nothing to carve in that box: carving cuts plain plating (armor, airframe, glazing, concrete...).");
             Sfx.Play2D(this, SoundId.Error, -8f);
@@ -126,7 +126,14 @@ public partial class Builder
         bool first = true;
         foreach ((Int3 a, Int3 b) in CarveBoxes())
         {
-            foreach (Carver.Change ch in Carver.Plan(_cells, a, b, first ? carve : carve.MirroredX()))
+            // (A shape's blocks are left to the shape: carving them here would be undone the next time it's remade.)
+            var plain = new Dictionary<Int3, BlueprintBlock>();
+            for (int x = a.X; x <= b.X; x++)
+            for (int y = a.Y; y <= b.Y; y++)
+            for (int z = a.Z; z <= b.Z; z++)
+                if (_cells.TryGetValue(new Int3(x, y, z), out BlueprintBlock pb) && pb.Shape == 0)
+                    plain[new Int3(x, y, z)] = pb;
+            foreach (Carver.Change ch in Carver.Plan(plain, a, b, first ? carve : carve.MirroredX()))
             {
                 SetCell(ch.Cell, ch.New, false);
                 changed++;

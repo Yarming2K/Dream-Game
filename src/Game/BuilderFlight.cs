@@ -70,9 +70,12 @@ public partial class Builder
         AlbedoColor = c, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, NoDepthTest = true, RenderPriority = 10,
     };
 
-    private void Mark(Mesh mesh, Color c, Transform3D at)
+    private void Mark(Mesh mesh, Color c, Transform3D at) => Mark(_flightMarks, mesh, c, at);
+
+    /// <summary>A marker mesh drawn over everything (no depth test), unlit, into <paramref name="into"/>.</summary>
+    private static void Mark(Node3D into, Mesh mesh, Color c, Transform3D at)
     {
-        _flightMarks.AddChild(new MeshInstance3D
+        into.AddChild(new MeshInstance3D
         {
             Mesh = mesh, MaterialOverride = MarkMaterial(c), Transform = at, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
         });
@@ -86,11 +89,13 @@ public partial class Builder
         return new Basis(side, dir, side.Cross(dir).Normalized()).Orthonormalized();  // (x × y = z: right-handed, so faces point out)
     }
 
-    private void Rod(Vector3 a, Vector3 b, float r, Color c)
+    private void Rod(Vector3 a, Vector3 b, float r, Color c) => Rod(_flightMarks, a, b, r, c);
+
+    private static void Rod(Node3D into, Vector3 a, Vector3 b, float r, Color c)
     {
         float len = a.DistanceTo(b);
         if (len < 1e-3f) return;
-        Mark(new CylinderMesh { TopRadius = r, BottomRadius = r, Height = len, RadialSegments = 10, Rings = 1 }, c, new Transform3D(Along(b - a), (a + b) / 2));
+        Mark(into, new CylinderMesh { TopRadius = r, BottomRadius = r, Height = len, RadialSegments = 10, Rings = 1 }, c, new Transform3D(Along(b - a), (a + b) / 2));
     }
 
     private void Arrow(Vector3 from, Vector3 to, float r, Color c)
