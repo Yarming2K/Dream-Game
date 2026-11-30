@@ -87,7 +87,8 @@ public sealed class Clip
         foreach (BlueprintBlock b in Blocks)
         {
             BlockDef def = BlockCatalog.Get(b.Id);
-            c.Blocks.Add(new BlueprintBlock(b.Id, Footprint.MirrorAnchor(def, b.Cell, b.O), Orientations.MirrorOf(def, b.O)));
+            BlockDef mirrored = BlockCatalog.MirrorOf(def, b.O, out int mo);
+            c.Blocks.Add(new BlueprintBlock(mirrored.Id, Footprint.MirrorAnchor(def, b.Cell, b.O), mo));
         }
 
         c.Normalize();

@@ -278,7 +278,7 @@ public static class Aero
             _ => FaceDrag(def.Shape, flatFace),
         };
 
-    public static float FaceDrag(BlockShape shape, bool flatFace) => flatFace ? 1f : shape switch
+    public static float FaceDrag(BlockShape shape, bool flatFace) => flatFace ? 1f : CarvedShapes.IsCarved(shape) ? CarvedShapes.Drag(shape) : shape switch
     {
         BlockShape.Wedge => 0.5f,
         BlockShape.ShallowLow or BlockShape.ShallowHigh => 0.4f,

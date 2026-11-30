@@ -26,11 +26,90 @@ public class HullMesherTests
 
     private static HullMesher.Surface Mesh(Grid g) => HullMesher.Build(g.Armor, g, Cs, weathering: false)[0];
 
+    /// <summary>A grid of real blocks (carved ones too), as the game's grids are.</summary>
+    private sealed class BlockGrid : IHullGrid
+    {
+        public readonly Dictionary<Int3, BlueprintBlock> Cells;
+        public BlockGrid(Dictionary<Int3, BlueprintBlock> cells) => Cells = cells;
+        private BlockDef Def(Int3 c) => Cells.TryGetValue(c, out BlueprintBlock b) ? BlockCatalog.Get(b.Id) : null;
+        public int SurfaceAt(Int3 c) => Def(c) is { } d && BlockModels.IsSurface(d) ? 0 : -1;
+        public int PanelAt(Int3 c) => c.GetHashCode();
+        public bool CoversFace(Int3 c, Int3 dir) => Def(c) is { } d && Shapes.CoversFace(d.Shape, Cells[c].O, dir);
+        public bool Occupied(Int3 c) => Cells.ContainsKey(c);
+        public float BevelOf(int material) => 0.022f;
+
+        public BlockShape ShapeAt(Int3 c, out int orientation)
+        {
+            orientation = Cells.TryGetValue(c, out BlueprintBlock b) ? b.O : 0;
+            return Def(c)?.Shape ?? BlockShape.Cube;
+        }
+    }
+
+    [Fact]
+    public void A_carved_ball_is_a_closed_smooth_casting()
+    {
+        var cells = new Dictionary<Int3, BlueprintBlock>();
+        for (int x = 0; x < 6; x++)
+        for (int y = 0; y < 6; y++)
+        for (int z = 0; z < 6; z++)
+            cells[new Int3(x, y, z)] = new BlueprintBlock("armor_heavy", new Int3(x, y, z));
+        Carver.Apply(cells, new Int3(0, 0, 0), new Int3(5, 5, 5), BoxCarve.All(CarveKind.Round, 3));
+        HullMesher.Surface s = HullMesher.Build(cells.Keys, new BlockGrid(cells), Cs, weathering: false)[0];
+        AssertNoHoles(s, new Vector3(1.25f, 1.25f, 1.25f), 1.45f); // cells 0 to 5: centre 2.5 cells, radius 3
+        Assert.Equal(s.Positions.Count, s.Curved.Count);
+        // All of its outside is curve.
+        Assert.True(s.Curved.Count(c => c > 0.5f) > s.Curved.Count * 0.9f);
+        // Faces buried between two carved cells are left out: far fewer triangles than every cell drawn whole.
+        int all = cells.Values.Sum(b => Shapes.FacesOf(BlockCatalog.Get(b.Id).Shape).Sum(f => f.Points.Count - 2));
+        Assert.True(s.Triangles < all * 0.75f, $"{s.Triangles} of {all}");
+    }
+
+    /// <summary>
+    /// No holes: rays from every side at a curved surface (whose cells each work out their own corners, so edges can
+    /// disagree by a hair) all strike the outside of a face first, never the inside of the far wall through a gap.
+    /// </summary>
+    private static void AssertNoHoles(HullMesher.Surface s, Vector3 center, float radius)
+    {
+        var rng = new System.Random(7);
+        for (int i = 0; i < 3000; i++)
+        {
+            Vector3 d = Vector3.Normalize(new Vector3((float)rng.NextDouble() - 0.5f, (float)rng.NextDouble() - 0.5f, (float)rng.NextDouble() - 0.5f));
+            Vector3 side = Vector3.Normalize(Vector3.Cross(d, new Vector3(0.3f, 1f, 0.2f)));
+            Vector3 up = Vector3.Cross(d, side);
+            float a = (float)rng.NextDouble() * 6.283f, r = (float)System.Math.Sqrt(rng.NextDouble()) * radius * 0.95f;
+            Vector3 o = center - d * 10f + side * (r * System.MathF.Cos(a)) + up * (r * System.MathF.Sin(a));
+            float best = float.MaxValue;
+            Vector3 bestN = default;
+            for (int t = 0; t < s.Indices.Count; t += 3)
+            {
+                Vector3 p0 = s.Positions[s.Indices[t]], e1 = s.Positions[s.Indices[t + 1]] - p0, e2 = s.Positions[s.Indices[t + 2]] - p0;
+                Vector3 pv = Vector3.Cross(d, e2);
+                float det = Vector3.Dot(e1, pv);
+                if (System.MathF.Abs(det) < 1e-12f) continue;
+                Vector3 tv = o - p0;
+                float u = Vector3.Dot(tv, pv) / det;
+                if (u < 0 || u > 1) continue;
+                Vector3 q = Vector3.Cross(tv, e1);
+                float v = Vector3.Dot(d, q) / det;
+                if (v < 0 || u + v > 1) continue;
+                float dist = Vector3.Dot(e2, q) / det;
+                if (dist > 0 && dist < best)
+                {
+                    best = dist;
+                    bestN = Vector3.Cross(e1, e2);
+                }
+            }
+
+            Assert.True(best < float.MaxValue, $"ray {i} missed the surface entirely");
+            Assert.True(Vector3.Dot(bestN, d) < 0, $"ray {i} went through a hole at {o + d * best}");
+        }
+    }
+
     /// <summary>
     /// The surface is closed: after splitting every triangle edge at any vertex lying on it (T-junctions
     /// are fine), each piece of edge is crossed the same number of times in each direction.
     /// </summary>
-    private static void AssertWatertight(HullMesher.Surface s)
+    private static void AssertWatertight(HullMesher.Surface s, float ignoreShorter = 0f)
     {
         static (int, int, int) K(Vector3 p) => ((int)System.MathF.Round(p.X * 10000), (int)System.MathF.Round(p.Y * 10000), (int)System.MathF.Round(p.Z * 10000));
         var verts = s.Positions.Select(K).Distinct().Select(k => new Vector3(k.Item1, k.Item2, k.Item3) / 10000f).ToList();
@@ -64,7 +143,11 @@ public class HullMesherTests
         }
 
         foreach (((var a, var b), int n) in edges)
+        {
+            float len = new Vector3(a.Item1 - b.Item1, a.Item2 - b.Item2, a.Item3 - b.Item3).Length() / 10000f;
+            if (len < ignoreShorter) continue;
             Assert.True(n == edges.GetValueOrDefault((b, a)), $"open edge {a} -> {b}: {n} vs {edges.GetValueOrDefault((b, a))}");
+        }
     }
 
     private static float Volume(HullMesher.Surface s)
@@ -95,6 +178,7 @@ public class HullMesherTests
         g.Armor.Add(new Int3(1, 0, 0));
         HullMesher.Surface s = Mesh(g);
         Assert.Equal(s.Positions.Count, s.Edge.Count);
+        Assert.Equal(s.Positions.Count, s.Curved.Count);
         // Chamfer strips and corner triangles are marked; the flat faces aren't.
         for (int i = 0; i < s.Positions.Count; i++)
         {

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace DreamGame.Core;
 
@@ -162,6 +163,23 @@ public enum BlockShape
 
     /// <summary>An eight-sided section running front to back.</summary>
     Octagon,
+
+    /// <summary>An open steel lattice girder running front to back: four chords, a frame at the back, a diagonal on each side.</summary>
+    Lattice,
+
+    /// <summary>An I-beam running front to back, the full height of the cell.</summary>
+    Beam,
+
+    /// <summary>A round steel tube running front to back through the middle of the cell.</summary>
+    Tube,
+
+    /// <summary>A diagonal strut from the bottom front edge to the top back edge.</summary>
+    Brace,
+
+    /// <summary>Two diagonal struts crossing in the middle of the cell (the middle of an X-braced bay).</summary>
+    Cross,
+
+    // Carved shapes (see CarvedShapes) are numbered from CarvedShapes.Base up, made as they're needed.
 }
 
 public enum AmmoType
@@ -557,6 +575,14 @@ public static class BlockCatalog
             Description = "Light internal structure for filling space and holding parts together. Offers almost no protection.",
             MassKg = 20, Hp = 60, ArmorMm = 5, ColorR = 0.25f, ColorG = 0.25f, ColorB = 0.27f,
             Metallic = 0.8f, Roughness = 0.45f,
+            Watertight = false,
+        },
+        new BlockDef
+        {
+            Id = "structural_steel", Name = "Structural Steel", Category = "Structure", Kind = BlockKind.Frame,
+            Description = "Rolled steel for open structures: lattice girders, I-beams, tube struts and diagonal braces (press V), or a solid block. Masts, cranes, gantries, bridges, towers and airship frames. Shells only hit the steel, not the gaps.",
+            MassKg = 160, Hp = 220, ArmorMm = 20, ColorR = 0.33f, ColorG = 0.34f, ColorB = 0.33f,
+            Metallic = 0.75f, Roughness = 0.5f,
             Watertight = false,
         },
 
@@ -1778,6 +1804,14 @@ public static class BlockCatalog
         (BlockShape.Half, "half"), (BlockShape.Plate, "plate"), (BlockShape.Octagon, "octagon"),
     };
 
+    /// <summary>The shapes structural steel comes in: open members.</summary>
+    public static readonly (BlockShape Shape, string Suffix)[] MemberVariants =
+    {
+        (BlockShape.Lattice, "lattice"), (BlockShape.Beam, "beam"), (BlockShape.Tube, "tube"), (BlockShape.Brace, "brace"), (BlockShape.Cross, "cross"),
+    };
+
+    private static readonly string[] MemberBases = { "structural_steel" };
+
     private static readonly string[] ShapedBases = { "armor_light", "armor_heavy", "armor_composite", "glazing", "airframe", "airframe_stealth", "concrete", "brick", "timber", "roof_tile", "earth", "corrugated" };
 
     // After the lists above: static fields are set up in the order they're written.
@@ -1794,17 +1828,23 @@ public static class BlockCatalog
         BlockShape.Half => "Half height: steps, decks and low walls.",
         BlockShape.Plate => "A quarter-cell plate: skirts, gun shields, fins and bulkheads. Same thickness of armor, a quarter of the weight.",
         BlockShape.Octagon => "An eight-sided section: pipes, funnels and round hulls.",
+        BlockShape.Lattice => "An open lattice girder running front to back: a row makes a truss. Light, and shells pass through the gaps.",
+        BlockShape.Beam => "An I-beam running front to back: floors, roofs, gantries and bridges.",
+        BlockShape.Tube => "A round tube strut through the middle of the cell: legs, booms and frames.",
+        BlockShape.Brace => "A diagonal strut from one edge of the cell to the opposite one: brace a frame with them.",
+        BlockShape.Cross => "Two diagonal struts crossing: the middle of an X of braces.",
         _ => "",
     };
 
     private static void AddShapeVariants()
     {
-        foreach (string id in ShapedBases)
+        foreach ((string[] bases, (BlockShape, string)[] variants) in new[] { (ShapedBases, ShapeVariants), (MemberBases, MemberVariants) })
+        foreach (string id in bases)
         {
             BlockDef b = Defs.Find(d => d.Id == id);
             if (b == null) continue;
             b.BaseId = id;
-            foreach ((BlockShape shape, string suffix) in ShapeVariants)
+            foreach ((BlockShape shape, string suffix) in variants)
             {
                 string vid = $"{id}_{suffix}";
                 BlockDef existing = Defs.Find(d => d.Id == vid);
@@ -1814,17 +1854,55 @@ public static class BlockCatalog
                     continue;
                 }
 
-                float vol = Shapes.Volume(shape);
-                Defs.Add(new BlockDef
-                {
-                    Id = vid, Name = $"{b.Name}: {Shapes.NameOf(shape).ToLowerInvariant()}", Category = b.Category, Kind = b.Kind, Shape = shape,
-                    BaseId = id, Glass = b.Glass, Description = $"{b.Description.Split('.')[0]}, shaped. {ShapeHint(shape)}",
-                    MassKg = MathF.Round(b.MassKg * vol * 1.05f), Hp = MathF.Round(b.Hp * MathF.Max(vol, 0.35f)), ArmorMm = b.ArmorMm,
-                    HeVulnerability = b.HeVulnerability, Watertight = b.Watertight, Unpainted = b.Unpainted, Stealthy = b.Stealthy,
-                    ColorR = b.ColorR, ColorG = b.ColorG, ColorB = b.ColorB, Metallic = b.Metallic, Roughness = b.Roughness,
-                });
+                Defs.Add(Shaped(b, vid, shape, $"{b.Name}: {Shapes.NameOf(shape).ToLowerInvariant()}",
+                    $"{b.Description.Split('.')[0]}, shaped. {ShapeHint(shape)}"));
             }
         }
+    }
+
+    /// <summary>A plating block cut to a shape: as heavy and as tough as the material it still has, the same plate thickness.</summary>
+    private static BlockDef Shaped(BlockDef b, string id, BlockShape shape, string name, string description)
+    {
+        float vol = Shapes.Volume(shape);
+        return new BlockDef
+        {
+            Id = id, Name = name, Category = b.Category, Kind = b.Kind, Shape = shape,
+            BaseId = b.BaseId ?? b.Id, Glass = b.Glass, Description = description,
+            MassKg = MathF.Max(1f, MathF.Round(b.MassKg * vol * 1.05f)), Hp = MathF.Round(b.Hp * MathF.Max(vol, 0.35f)), ArmorMm = b.ArmorMm,
+            HeVulnerability = b.HeVulnerability, Watertight = b.Watertight, Unpainted = b.Unpainted, Stealthy = b.Stealthy,
+            ColorR = b.ColorR, ColorG = b.ColorG, ColorB = b.ColorB, Metallic = b.Metallic, Roughness = b.Roughness,
+        };
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, BlockDef> CarvedDefs = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// A carved block (<c>base~code</c>, see <see cref="CarvedShapes"/>), made the first time it's asked for: the
+    /// plating cut by the code's slopes and curves.
+    /// </summary>
+    private static bool TryCarved(string id, out BlockDef def)
+    {
+        def = null;
+        int t = id.IndexOf('~');
+        if (t <= 0) return false;
+        if (CarvedDefs.TryGetValue(id, out def)) return true;
+        if (!ById.TryGetValue(id[..t], out BlockDef b) || b.BaseId != b.Id || !ShapedBases.Contains(b.Id)) return false;
+        if (!CarvedShapes.TryShapeOf(id[(t + 1)..], out BlockShape shape)) return false;
+        def = CarvedDefs.GetOrAdd(id, _ => Shaped(b, id, shape, $"{b.Name}: carved",
+            $"{b.Description.Split('.')[0]}, carved to shape with the carve tool. Same plate thickness; angled faces count as thicker."));
+        return true;
+    }
+
+    /// <summary>
+    /// A block's mirror image across the X = 0 plane: the block and orientation to place. Most blocks mirror by
+    /// turning (<see cref="Orientations.MirrorOf"/>); a carved block gets its cuts mirrored.
+    /// </summary>
+    public static BlockDef MirrorOf(BlockDef def, int o, out int mirroredO)
+    {
+        mirroredO = Orientations.MirrorOf(def, o);
+        if (!CarvedShapes.IsCarved(def.Shape)) return def;
+        string code = CarvedShapes.MirrorCodeX(CarvedShapes.CodeOf(def.Shape));
+        return TryGet($"{def.BaseId}~{code}", out BlockDef m) ? m : def;
     }
 
     private static Dictionary<string, BlockDef> BuildIndex()
@@ -1840,7 +1918,7 @@ public static class BlockCatalog
     {
         if (def.BaseId == null) return new List<BlockDef> { def };
         var list = new List<BlockDef> { Get(def.BaseId) };
-        foreach ((_, string suffix) in ShapeVariants)
+        foreach ((_, string suffix) in ShapeVariants.Concat(MemberVariants))
             if (TryGet($"{def.BaseId}_{suffix}", out BlockDef v)) list.Add(v);
         return list;
     }
@@ -1848,9 +1926,9 @@ public static class BlockCatalog
     public static IReadOnlyList<BlockDef> All => Defs;
 
     public static BlockDef Get(string id) =>
-        ById.TryGetValue(id, out BlockDef d) ? d : throw new KeyNotFoundException($"Unknown block '{id}'.");
+        TryGet(id, out BlockDef d) ? d : throw new KeyNotFoundException($"Unknown block '{id}'.");
 
-    public static bool TryGet(string id, out BlockDef def) => ById.TryGetValue(id ?? "", out def);
+    public static bool TryGet(string id, out BlockDef def) => ById.TryGetValue(id ?? "", out def) || (id != null && TryCarved(id, out def));
 
     /// <summary>The blocks the builder lists under a category (shape variants appear only as their plain version).</summary>
     public static List<BlockDef> InCategory(string category)

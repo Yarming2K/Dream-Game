@@ -133,12 +133,13 @@ public static class BlockVisuals
     {
         if (def.Shape != BlockShape.Cube)
         {
-            if (ShapeColliders.TryGetValue(def.Shape, out Shape3D s)) return s;
-            var pts = new List<Vector3>();
-            foreach (Shapes.Plane[] piece in Shapes.PiecesOf(def.Shape))
-                foreach (System.Numerics.Vector3 p in Shapes.Corners(piece))
-                    pts.Add(p.G() * Conv.CS);
-            return ShapeColliders[def.Shape] = new ConvexPolygonShape3D { Points = pts.ToArray() };
+            lock (ShapeColliders)
+            {
+                if (ShapeColliders.TryGetValue(def.Shape, out Shape3D s)) return s;
+                var pts = new List<Vector3>();
+                foreach (System.Numerics.Vector3 p in Shapes.CornersOf(def.Shape)) pts.Add(p.G() * Conv.CS);
+                return ShapeColliders[def.Shape] = new ConvexPolygonShape3D { Points = pts.ToArray() };
+            }
         }
 
         _box ??= new BoxShape3D { Size = new Vector3(Conv.CS, Conv.CS, Conv.CS) };
@@ -160,7 +161,8 @@ public static class BlockVisuals
                 // The core winds counter-clockwise from outside; Godot's front faces are clockwise.
                 foreach (int k in new[] { 0, i + 1, i })
                 {
-                    st.SetNormal(n);
+                    // Facets of a curve shade smooth.
+                    st.SetNormal(f.Normals != null ? f.Normals[k].G() : n);
                     st.AddVertex(f.Points[k].G() * Conv.CS);
                 }
             }
@@ -466,12 +468,15 @@ public static class BlockVisuals
         var verts = new Vector3[n];
         var normals = new Vector3[n];
         var colors = new Color[n];
+        var uv2 = new Vector2[n];
         for (int i = 0; i < n; i++)
         {
             verts[i] = s.Positions[i].G();
             normals[i] = s.Normals[i].G();
             float k = s.Shade[i];
             colors[i] = new Color(k, k, k, 1f - s.Edge[i]);
+            // Carved curves are drawn as cast steel (see Paintwork).
+            uv2[i] = new Vector2(i < s.Curved.Count ? s.Curved[i] : 0f, 0f);
         }
 
         var idx = new int[s.Indices.Count];
@@ -487,6 +492,7 @@ public static class BlockVisuals
         arrays[(int)Mesh.ArrayType.Vertex] = verts;
         arrays[(int)Mesh.ArrayType.Normal] = normals;
         arrays[(int)Mesh.ArrayType.Color] = colors;
+        arrays[(int)Mesh.ArrayType.TexUV2] = uv2;
         arrays[(int)Mesh.ArrayType.Index] = idx;
         var mesh = new ArrayMesh();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);

@@ -106,6 +106,19 @@ public static partial class ExampleDesigns
             if (_filled.TryGetValue(new Int3(x, y, z), out BlueprintBlock b)) Remove(b);
         }
 
+        /// <summary>
+        /// Carves the plating in a box (see <see cref="Carver"/>): its edges rounded or sloped as
+        /// <paramref name="carve"/> says. Everything else in the box is left alone.
+        /// </summary>
+        public void Carve(int x0, int x1, int y0, int y1, int z0, int z1, BoxCarve carve)
+        {
+            foreach (Carver.Change ch in Carver.Plan(_filled, new Int3(x0, y0, z0), new Int3(x1, y1, z1), carve))
+            {
+                Remove(ch.Old);
+                if (ch.New != null) Put(ch.New, BlockCatalog.Get(ch.New.Id));
+            }
+        }
+
         public Blueprint Build(string name, string paint = null)
         {
             Blueprint bp = Blueprint.FromCellMap(name, _cells.Values);
@@ -554,17 +567,26 @@ public static partial class ExampleDesigns
         d.Fill(2, 2, 3, 3, -1, 1, "armor_heavy");
         d.Fill(-1, 1, 3, 3, 1, 1, "armor_light");
         d.Fill(-1, 1, 3, 3, 0, 0, "frame");
-        d.Fill(-2, 2, 4, 4, -3, -3, "armor_heavy_slope");
+        d.Fill(-2, 2, 4, 4, -3, -3, "armor_heavy");
         d.Fill(-2, 2, 4, 4, -2, 1, "armor_light");
 
-        // Rounded turret: rounded front cheeks and back corners, and the front top corners bevelled both ways.
-        foreach (int s in new[] { -1, 1 })
+        // The turret carved from its box. The Warden's is cast: every corner a dome, the walls rounding a metre in
+        // at each corner, the roof edge rolling over. The Vanguard's is welded from flat plates: every edge
+        // bevelled, the cheeks cut back two cells so the front comes to a wedge.
+        var turret = new BoxCarve();
+        for (int e = 0; e < BoxEdges.Count; e++)
         {
-            d.Set(2 * s, 3, -3, "armor_heavy_round", Facing(new Int3(s, 0, -1)));
-            d.Set(2 * s, 3, 1, "armor_heavy_round", Facing(new Int3(s, 0, 1)));
-            d.Set(2 * s, 4, 1, "armor_light_round", Facing(new Int3(s, 0, 1)));
-            d.Set(2 * s, 4, -3, "armor_heavy_corner", CornerFacing(new Int3(0, 1, -1), new Int3(s, 1, 0)));
+            if (BoxEdges.IsBottom(e)) continue;
+            if (railgun) turret.Set(e, CarveKind.Slope, 1, BoxEdges.IsUpright(e) && BoxEdges.Faces[e].B == Int3.Forward ? 2 : 1);
+            else turret.Set(e, CarveKind.Round, BoxEdges.IsTop(e) ? 1 : 2, 2);
         }
+
+        d.Carve(-2, 2, 3, 4, -3, 1, turret);
+
+        // The hull: its top side edges bevelled into sloping sponsons, the back rounded off.
+        var hull = new BoxCarve().Set(2, CarveKind.Slope, 1, 1).Set(3, CarveKind.Slope, 1, 1)
+            .Set(1, CarveKind.Round, 1, 1).Set(10, CarveKind.Round, 1, 1).Set(11, CarveKind.Round, 1, 1);
+        d.Carve(-3, 3, 1, 2, -4, 5, hull);
 
         // Kit: hatches over the gunner and commander, smoke dischargers on the turret cheeks, an antenna,
         // spare track links hung on the turret sides, stowage boxes over the tracks, louvers over the
@@ -574,14 +596,15 @@ public static partial class ExampleDesigns
         d.Set(1, 5, -2, "periscope");
         foreach (int s in new[] { -1, 1 })
         {
-            d.Set(2 * s, 5, -2, "smoke_launcher");
+            d.Set(3 * s, 3, -2, "smoke_launcher", Orient(new Int3(-s, 0, 0), new Int3(0, 1, 0)));
             d.Set(3 * s, 3, 0, "spare_tracks", Orient(new Int3(-s, 0, 0), new Int3(0, 0, -1)));
             foreach (int z in new[] { -1, 2 }) d.Set(4 * s, 1, z, "toolbox", Orient(new Int3(-s, 0, 0), new Int3(0, 0, -1)));
             d.Set(s, 1, 6, "exhaust", Orient(new Int3(0, 0, -1), new Int3(0, 1, 0)));
             d.Set(s, 3, 3, "vent");
         }
 
-        d.Set(-2, 5, 1, "antenna");
+        // On the flat middle of the roof (the carving lowers its edges).
+        d.Set(0, 5, -1, "antenna");
         return railgun ? d.Build("Vanguard (railgun tank)", "urban") : d.Build("Warden (medium tank)", "woodland");
     }
 
@@ -811,6 +834,8 @@ public static partial class ExampleDesigns
         d.Fill(-2, 2, 2, 2, 2, 6, "armor_light");
         d.Fill(-2, 2, 3, 3, -3, 1, "armor_light");
         d.Fill(-2, 2, 0, 2, -5, 5, "frame");
+        // The superstructure's sides carved into steep sloping plates, two cells down and one in, all the way back.
+        d.Carve(-3, 3, 1, 3, -3, 6, new BoxCarve().Set(2, CarveKind.Slope, 2, 1).Set(3, CarveKind.Slope, 2, 1));
 
         // Kit.
         foreach (int s in new[] { -1, 1 })
@@ -2032,9 +2057,22 @@ public static partial class ExampleDesigns
     /// </summary>
     private static void GuardTower(Draft d, int x, int z, int floor, int ladderSide)
     {
+        // Steel tube legs, X-braced across each side below the platform, and posts above it for the roof.
+        int up = Pointing(Int3.Up);
         foreach (int sx in new[] { -2, 2 })
         foreach (int sz in new[] { -2, 2 })
-            for (int y = 1; y <= floor + 2; y++) d.Set(x + sx, y, z + sz, "post");
+        {
+            for (int y = 1; y < floor; y++) d.Set(x + sx, y, z + sz, "structural_steel_tube", up);
+            for (int y = floor + 1; y <= floor + 2; y++) d.Set(x + sx, y, z + sz, "post");
+        }
+
+        for (int y0 = 1; y0 + 2 < floor; y0 += 4)
+            foreach (int s in new[] { -2, 2 })
+            {
+                XBrace(d, x - 1, z + s, y0, Int3.Right, 0);
+                XBrace(d, x + s, z - 1, y0, Int3.Back, 0);
+            }
+
         d.Fill(x - 2, x + 2, floor, floor, z - 2, z + 2, "timber");
         for (int i = -1; i <= 1; i++)
         {
@@ -2047,6 +2085,40 @@ public static partial class ExampleDesigns
         d.Fill(x - 2, x + 2, floor + 3, floor + 3, z - 2, z + 2, "corrugated");
         d.Set(x, floor + 4, z, "searchlight");
         for (int y = 1; y <= floor + 1; y++) d.Set(x, y, z + 3 * ladderSide, "ladder", Orient(new Int3(0, -1, 0), new Int3(0, 0, -ladderSide)));
+    }
+
+    /// <summary>
+    /// Two diagonal braces crossing between a pair of legs 4 cells apart: three brace cells rising one way from
+    /// (x, y0, z) along <paramref name="along"/> and three falling back the other, their middles crossing.
+    /// <paramref name="skip"/> leaves out the rising one (-1) where a ladder runs up that side.
+    /// </summary>
+    private static void XBrace(Draft d, int x, int z, int y0, Int3 along, int skip)
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            Int3 a = new Int3(x, y0 + i, z) + along * i, b = new Int3(x, y0 + i, z) + along * (2 - i);
+            if (i == 1 && skip != -1)
+            {
+                // The middle: both braces in one cell, with a strut either side out to the legs, which holds the
+                // X together (blocks join through their faces, and braces only touch at their corners).
+                d.SetIfFree(a.X, a.Y, a.Z, "structural_steel_cross", BraceFacing(along, true));
+                foreach (Int3 side in new[] { a - along, a + along }) d.SetIfFree(side.X, side.Y, side.Z, "structural_steel_tube", Pointing(along));
+                continue;
+            }
+
+            if (skip != -1) d.SetIfFree(a.X, a.Y, a.Z, "structural_steel_brace", BraceFacing(along, true));
+            d.SetIfFree(b.X, b.Y, b.Z, "structural_steel_brace", BraceFacing(along, false));
+        }
+    }
+
+    /// <summary>The orientation that runs a brace (bottom front edge to top back edge, unturned) up along <paramref name="along"/>, or down it.</summary>
+    private static int BraceFacing(Int3 along, bool rising)
+    {
+        // Unturned, a brace climbs toward +Z. Turn it so it climbs toward +along (or toward -along).
+        Int3 want = rising ? along : -along;
+        for (int o = 0; o < Orientations.Count; o++)
+            if (Orientations.Apply(o, Int3.Back) == want && Orientations.Apply(o, Int3.Up) == Int3.Up) return o;
+        throw new System.InvalidOperationException("No brace orientation.");
     }
 
     /// <summary>

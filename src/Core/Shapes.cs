@@ -18,11 +18,39 @@ public static class Shapes
         public readonly Vector3 N;
         public readonly float D;
 
+        /// <summary>
+        /// For a facet of a curve (a rounded edge or dome): the curve's centre and, per axis, 1 / radius² (0 along
+        /// an axis it doesn't curve in). The surface normal anywhere on the facet is then the curve's own, so
+        /// facets shade as one smooth surface. Zero weights: a flat face.
+        /// </summary>
+        public readonly Vector3 CurveCenter, CurveWeights;
+
         public Plane(Vector3 n, float d)
         {
             float len = n.Length();
             N = n / len;
             D = d / len;
+            CurveCenter = CurveWeights = Vector3.Zero;
+        }
+
+        public Plane(Vector3 n, float d, Vector3 curveCenter, Vector3 curveWeights) : this(n, d)
+        {
+            CurveCenter = curveCenter;
+            CurveWeights = curveWeights;
+        }
+
+        public bool Curved => CurveWeights != Vector3.Zero;
+
+        /// <summary>The smooth surface normal at a point on this plane (its own normal for a flat face).</summary>
+        public Vector3 NormalAt(Vector3 p)
+        {
+            if (!Curved) return N;
+            Vector3 g = CurveWeights * (p - CurveCenter);
+            float len = g.Length();
+            if (len < 1e-6f) return N;
+            g /= len;
+            // Never bend more than ~60 degrees off the facet (guards odd corners).
+            return Vector3.Dot(g, N) > 0.5f ? g : N;
         }
 
         public bool Inside(Vector3 p, float eps = 1e-4f) => Vector3.Dot(N, p) <= D + eps;
@@ -36,6 +64,9 @@ public static class Shapes
 
         /// <summary>The cell side this face lies flat on (±X, ±Y, ±Z as a unit step), or zero for a slanted face.</summary>
         public Int3 Side;
+
+        /// <summary>For a facet of a curve: the smooth normal at each point (null on flat faces).</summary>
+        public List<Vector3> Normals;
     }
 
     private static readonly Plane[] CubePlanes =
@@ -50,7 +81,7 @@ public static class Shapes
     private static readonly Dictionary<BlockShape, bool[]> CoverCache = new();
 
     /// <summary>A plain name for the builder.</summary>
-    public static string NameOf(BlockShape s) => s switch
+    public static string NameOf(BlockShape s) => CarvedShapes.IsCarved(s) ? CarvedShapes.NameOf(s) : s switch
     {
         BlockShape.Cube => "Cube",
         BlockShape.Wedge => "Slope",
@@ -62,6 +93,11 @@ public static class Shapes
         BlockShape.Half => "Half block",
         BlockShape.Plate => "Plate",
         BlockShape.Octagon => "Octagon (round section)",
+        BlockShape.Lattice => "Lattice girder",
+        BlockShape.Beam => "I-beam",
+        BlockShape.Tube => "Tube strut",
+        BlockShape.Brace => "Diagonal brace",
+        BlockShape.Cross => "Cross brace",
         _ => s.ToString(),
     };
 
@@ -82,6 +118,9 @@ public static class Shapes
 
     private static Plane[][] Build(BlockShape s)
     {
+        if (CarvedShapes.IsCarved(s)) return new[] { CarvedShapes.CuttingPlanes(CarvedShapes.RecipeOf(s), out _) };
+        Plane[][] frame = FrameMembers.PiecesOf(s);
+        if (frame != null) return frame;
         switch (s)
         {
             case BlockShape.Wedge:
@@ -115,7 +154,7 @@ public static class Shapes
                     var e = p1 - p0;
                     var n = new Vector2(-e.Y, e.X);
                     if (Vector2.Dot(n, (p0 + p1) / 2 - new Vector2(-0.5f, 0.5f)) < 0) n = -n;
-                    planes.Add(new Plane(new Vector3(0, n.X, n.Y), Vector2.Dot(n, p0)));
+                    planes.Add(new Plane(new Vector3(0, n.X, n.Y), Vector2.Dot(n, p0), new Vector3(0, -0.5f, 0.5f), new Vector3(0, 1, 1)));
                 }
 
                 return new[] { planes.ToArray() };
@@ -173,6 +212,17 @@ public static class Shapes
         lock (VolumeCache)
         {
             if (VolumeCache.TryGetValue(s, out float v)) return v;
+            if (PiecesOf(s).Length == 1)
+            {
+                // One convex piece: exact, from its faces (the divergence theorem).
+                v = 0;
+                foreach (Face f in FacesOf(s))
+                for (int i = 1; i + 1 < f.Points.Count; i++)
+                    v += Vector3.Dot(f.Points[0], Vector3.Cross(f.Points[i], f.Points[i + 1])) / 6f;
+                VolumeCache[s] = v = MathF.Max(0f, v);
+                return v;
+            }
+
             // Samples offset differently on each axis, so none sit exactly on a slope.
             const int n = 32;
             int inside = 0;
@@ -217,9 +267,26 @@ public static class Shapes
         return covers[SideIndex(local)];
     }
 
-    /// <summary>Samples a face of the cell finely: it's full if every sample is inside the shape.</summary>
+    /// <summary>
+    /// Whether the shape fills a whole side of its cell. For one convex piece, exactly: its face on that side has
+    /// the whole side's area (a sliver missing at a corner would otherwise show as a pinhole in the hull). Otherwise
+    /// it samples the side finely: full if every sample is inside.
+    /// </summary>
     private static bool FaceFull(BlockShape s, Int3 side)
     {
+        if (PiecesOf(s).Length == 1)
+        {
+            float area = 0;
+            foreach (Face f in FacesOf(s))
+            {
+                if (f.Side != side) continue;
+                for (int i = 1; i + 1 < f.Points.Count; i++)
+                    area += Vector3.Cross(f.Points[i] - f.Points[0], f.Points[i + 1] - f.Points[0]).Length() / 2;
+            }
+
+            return area > 1f - 1e-4f;
+        }
+
         Vector3 n = new(side.X, side.Y, side.Z);
         Vector3 u = side.X != 0 ? Vector3.UnitY : Vector3.UnitX;
         Vector3 v = Vector3.Cross(n, u);
@@ -288,6 +355,13 @@ public static class Shapes
         lock (FaceCache)
         {
             if (FaceCache.TryGetValue(s, out List<Face> f)) return f;
+            if (CarvedShapes.IsCarved(s))
+            {
+                // Carved shapes can have many planes: cut the cube down plane by plane instead.
+                FaceCache[s] = f = ClipFaces(PiecesOf(s)[0]);
+                return f;
+            }
+
             f = new List<Face>();
             Plane[][] pieces = PiecesOf(s);
             foreach (Plane[] piece in pieces)
@@ -313,6 +387,17 @@ public static class Shapes
                         .CompareTo(MathF.Atan2(Vector3.Dot(q - mid, w), Vector3.Dot(q - mid, u))));
                     var face = new Face { Normal = pl.N };
                     face.Points.AddRange(on);
+                    if (pl.Curved)
+                    {
+                        face.Normals = new List<Vector3>(on.Count);
+                        foreach (Vector3 q in on) face.Normals.Add(pl.NormalAt(q));
+                    }
+                    else if ((s == BlockShape.Octagon || s == BlockShape.Tube) && MathF.Abs(pl.N.Z) < 1e-3f)
+                    {
+                        // A round section: shaded as a cylinder, not eight flat sides.
+                        face.Normals = new List<Vector3>(on.Count);
+                        foreach (Vector3 q in on) face.Normals.Add(Vector3.Normalize(new Vector3(q.X, q.Y, 0)));
+                    }
                     foreach (Int3 side in Sides)
                         if (Vector3.Dot(pl.N, new Vector3(side.X, side.Y, side.Z)) > 0.999f && MathF.Abs(pl.D - 0.5f) < 1e-4f)
                             face.Side = side;
@@ -323,6 +408,130 @@ public static class Shapes
             FaceCache[s] = f;
             return f;
         }
+    }
+
+    /// <summary>
+    /// The faces of the cube cut down by planes, one at a time: each face is clipped, and each cut leaves a new
+    /// face where it went through. Fast however many planes there are; empty if the planes leave nothing.
+    /// </summary>
+    public static List<Face> ClipFaces(Plane[] planes)
+    {
+        const float eps = 1e-6f;
+        var faces = new List<(List<Vector3> pts, Plane pl, Int3 side)>();
+        for (int i = 0; i < 6; i++)
+        {
+            Int3 side = Sides[i];
+            Vector3 n = new(side.X, side.Y, side.Z);
+            Vector3 u = side.X != 0 ? Vector3.UnitY : side.Y != 0 ? Vector3.UnitZ : Vector3.UnitX;
+            Vector3 v = Vector3.Cross(n, u);
+            var pts = new List<Vector3> { n * 0.5f - u * 0.5f - v * 0.5f, n * 0.5f + u * 0.5f - v * 0.5f, n * 0.5f + u * 0.5f + v * 0.5f, n * 0.5f - u * 0.5f + v * 0.5f };
+            faces.Add((pts, CubePlanes[i], side));
+        }
+
+        foreach (Plane pl in planes)
+        {
+            var next = new List<(List<Vector3>, Plane, Int3)>(faces.Count + 1);
+            var cap = new List<Vector3>();
+            foreach ((List<Vector3> pts, Plane fp, Int3 side) in faces)
+            {
+                var kept = new List<Vector3>(pts.Count + 2);
+                for (int i = 0; i < pts.Count; i++)
+                {
+                    Vector3 a = pts[i], b = pts[(i + 1) % pts.Count];
+                    float da = Vector3.Dot(pl.N, a) - pl.D, db = Vector3.Dot(pl.N, b) - pl.D;
+                    if (da <= eps)
+                    {
+                        kept.Add(a);
+                        if (da >= -eps) cap.Add(a);
+                    }
+
+                    if ((da < -eps && db > eps) || (da > eps && db < -eps))
+                    {
+                        Vector3 x = a + (b - a) * (da / (da - db));
+                        kept.Add(x);
+                        cap.Add(x);
+                    }
+                }
+
+                if (kept.Count >= 3) next.Add((kept, fp, side));
+            }
+
+            faces = next;
+            if (faces.Count == 0) return new List<Face>();
+            var uniq = new List<Vector3>();
+            foreach (Vector3 q in cap)
+            {
+                bool dup = false;
+                foreach (Vector3 r in uniq)
+                    if (Vector3.DistanceSquared(q, r) < 1e-10f)
+                    {
+                        dup = true;
+                        break;
+                    }
+
+                if (!dup) uniq.Add(q);
+            }
+
+            if (uniq.Count >= 3)
+            {
+                Vector3 mid = Vector3.Zero;
+                foreach (Vector3 q in uniq) mid += q;
+                mid /= uniq.Count;
+                Vector3 u = Vector3.Normalize(uniq[0] - mid), w = Vector3.Cross(pl.N, u);
+                uniq.Sort((p, q) => MathF.Atan2(Vector3.Dot(p - mid, w), Vector3.Dot(p - mid, u))
+                    .CompareTo(MathF.Atan2(Vector3.Dot(q - mid, w), Vector3.Dot(q - mid, u))));
+                faces.Add((uniq, pl, default));
+            }
+        }
+
+        var result = new List<Face>(faces.Count);
+        foreach ((List<Vector3> pts, Plane pl, Int3 side) in faces)
+        {
+            // Drop points that collapsed onto their neighbor, then slivers with no area.
+            var clean = new List<Vector3>(pts.Count);
+            foreach (Vector3 q in pts)
+                if (clean.Count == 0 || Vector3.DistanceSquared(clean[^1], q) > 1e-10f)
+                    clean.Add(q);
+            if (clean.Count > 1 && Vector3.DistanceSquared(clean[0], clean[^1]) <= 1e-10f) clean.RemoveAt(clean.Count - 1);
+            if (clean.Count < 3) continue;
+            Vector3 area = Vector3.Zero;
+            for (int i = 1; i + 1 < clean.Count; i++) area += Vector3.Cross(clean[i] - clean[0], clean[i + 1] - clean[0]);
+            if (area.Length() < 1e-9f) continue;
+            // Wind counter-clockwise seen from outside.
+            if (Vector3.Dot(area, pl.N) < 0) clean.Reverse();
+            var face = new Face { Normal = pl.N, Side = side };
+            face.Points.AddRange(clean);
+            if (pl.Curved)
+            {
+                face.Normals = new List<Vector3>(clean.Count);
+                foreach (Vector3 q in clean) face.Normals.Add(pl.NormalAt(q));
+            }
+
+            result.Add(face);
+        }
+
+        return result;
+    }
+
+    /// <summary>Every corner of a shape's surface (for collision outlines).</summary>
+    public static List<Vector3> CornersOf(BlockShape s)
+    {
+        var pts = new List<Vector3>();
+        foreach (Face f in FacesOf(s))
+        foreach (Vector3 p in f.Points)
+        {
+            bool dup = false;
+            foreach (Vector3 q in pts)
+                if (Vector3.DistanceSquared(p, q) < 1e-8f)
+                {
+                    dup = true;
+                    break;
+                }
+
+            if (!dup) pts.Add(p);
+        }
+
+        return pts;
     }
 
     private static bool BuriedInOther(BlockShape s, Plane[] own, Vector3 p)

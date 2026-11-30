@@ -34,6 +34,15 @@ public enum Prim
 }
 
 /// <summary>What a part is painted with: the block's own color, or one of a few shared finishes.</summary>
+/// <summary>The relief drawn into a plating material's surface (see <see cref="BlockModels.ReliefOf"/>).</summary>
+public enum PlatingRelief
+{
+    None,
+    Welded,
+    Riveted,
+    Skin,
+}
+
 public enum Paint
 {
     Self,
@@ -148,6 +157,20 @@ public static class BlockModels
 
     /// <summary>The block whose surface material a shaped block uses (its plain version), so a slope and the plates beside it are one surface.</summary>
     public static BlockDef SurfaceDefOf(BlockDef def) => def.BaseId != null && def.BaseId != def.Id && BlockCatalog.TryGet(def.BaseId, out BlockDef b) ? b : def;
+
+    /// <summary>
+    /// The relief a plating material shows (drawn by its shader, the same in the game and the previews): steel
+    /// armor is welded plate, with weld beads along its seams and bolt heads by some of them, and rough cast steel
+    /// where it's carved into curves; an airframe is riveted skin, panel lines with rows of rivets; stealth skin
+    /// is smooth, its panel lines faint.
+    /// </summary>
+    public static PlatingRelief ReliefOf(BlockDef def) => (def.BaseId ?? def.Id) switch
+    {
+        "armor_light" or "armor_heavy" or "armor_composite" => PlatingRelief.Welded,
+        "airframe" => PlatingRelief.Riveted,
+        "airframe_stealth" => PlatingRelief.Skin,
+        _ => PlatingRelief.None,
+    };
 
     /// <summary>How wide the chamfer is on a surface block's outer edges.</summary>
     public static float SurfaceBevel(BlockDef def) => def.Kind == BlockKind.GasCell ? 0.11f : 0.022f;
@@ -370,7 +393,7 @@ public static class BlockModels
         float br = BarrelRadius(caliberMm);
         switch (def.Kind)
         {
-            case BlockKind.Armor when def.Shape != BlockShape.Cube:
+            case BlockKind.Armor or BlockKind.Frame when def.Shape != BlockShape.Cube:
                 k.Shape(def.Shape, def.Glass ? Paint.Glass : Paint.Self);
                 break;
             case BlockKind.Armor when def.Glass:

@@ -51,6 +51,9 @@ public partial class Builder : Node3D
 
         /// <summary>Drag out a box to copy what's in it (then paste it anywhere, turned or flipped).</summary>
         Copy,
+
+        /// <summary>Drag out a box round part of the design to round or bevel its edges (see BuilderCarve).</summary>
+        Carve,
     }
 
     private BoxMode _boxMode;
@@ -431,7 +434,11 @@ public partial class Builder : Node3D
     private bool Place(Int3 anchor, List<Change> into)
     {
         bool placed = PlaceOne(_selected, anchor, _orientation, into);
-        if (_mirror) PlaceOne(_selected, MirrorAnchor(_selected, anchor, _orientation), Orientations.MirrorOf(_selected, _orientation), into);
+        if (_mirror)
+        {
+            BlockDef md = BlockCatalog.MirrorOf(_selected, _orientation, out int mo);
+            PlaceOne(md, MirrorAnchor(_selected, anchor, _orientation), mo, into);
+        }
         if (placed)
             Sfx.Play2D(this, _selected.MassKg >= 200 ? SoundId.PlaceHeavy : SoundId.PlaceLight, -4f, _rng.RandfRange(0.92f, 1.08f));
         return placed;
@@ -673,6 +680,10 @@ public partial class Builder : Node3D
                 _goalDist = Mathf.Clamp(_goalDist * 1.12f, 3f, 700f);
                 _camTravel += 0.15f;
                 break;
+            case MouseButton.Left when _carving:
+                // Clicking back into the design keeps the carve.
+                if (mb.Pressed && !OverUi()) FinishCarve();
+                break;
             case MouseButton.Left when _pasting && _boxMode == BoxMode.Off:
                 if (mb.Pressed && !OverUi()) PasteHere();
                 break;
@@ -786,6 +797,20 @@ public partial class Builder : Node3D
     {
         bool ctrl = k.CtrlPressed || k.MetaPressed;
         int dir = k.ShiftPressed ? -1 : 1;
+        if (_carving)
+        {
+            switch (k.PhysicalKeycode)
+            {
+                case Key.Enter or Key.KpEnter:
+                    FinishCarve();
+                    return;
+                case Key.Escape:
+                case Key.Z when ctrl:
+                    CancelCarve();
+                    return;
+            }
+        }
+
         if (_pasting && !ctrl)
         {
             switch (k.PhysicalKeycode)
@@ -847,7 +872,10 @@ public partial class Builder : Node3D
                 Sfx.Play2D(this, SoundId.Tick, -6f);
                 break;
             case Key.B:
-                SetBoxMode((BoxMode)(((int)_boxMode + 1) % 5));
+                SetBoxMode((BoxMode)(((int)_boxMode + 1) % 6));
+                break;
+            case Key.K:
+                SetBoxMode(_boxMode == BoxMode.Carve ? BoxMode.Off : BoxMode.Carve);
                 break;
             case Key.F:
                 FocusCamera();
@@ -1231,7 +1259,7 @@ public partial class Builder : Node3D
         foreach ((BlockDef def, Int3 anchor, int o) in _clip.PlacedAt(baseCell))
         {
             PlaceOne(def, anchor, o, changes, animate);
-            if (_mirror) PlaceOne(def, MirrorAnchor(def, anchor, o), Orientations.MirrorOf(def, o), changes, animate);
+            if (_mirror) PlaceOne(BlockCatalog.MirrorOf(def, o, out int mo), MirrorAnchor(def, anchor, o), mo, changes, animate);
         }
 
         Commit(changes);
@@ -1257,6 +1285,7 @@ public partial class Builder : Node3D
 
     private void SetBoxMode(BoxMode mode)
     {
+        if (_carving) FinishCarve();
         _boxMode = mode;
         _boxActive = false;
         if (_boxButton != null)
@@ -1271,6 +1300,7 @@ public partial class Builder : Node3D
             BoxMode.Hollow => "Hollow box: drag out a box to build just its walls, floor and roof (a hull in one go).",
             BoxMode.Clear => "Box clear: drag out a box to remove everything in it.",
             BoxMode.Copy => "Box copy: drag out a box round what you want to copy. Then click to paste it (R T G turn it, H flips it).",
+            BoxMode.Carve => "Carve: drag out a box round part of the design (a turret, a hull, a nose, a bow). Its edges are rounded or bevelled, any size; the panel says how.",
             _ => "Box tool off.",
         });
         Sfx.Play2D(this, SoundId.Tick, -6f, 0.8f + 0.1f * (int)mode);
@@ -1281,7 +1311,7 @@ public partial class Builder : Node3D
     {
         corner = default;
         if (OverUi() || !PickCell(out Int3 hit, out Int3 n, out bool onBlock)) return false;
-        corner = _boxMode is BoxMode.Clear or BoxMode.Copy && onBlock ? hit : hit + n;
+        corner = _boxMode is BoxMode.Clear or BoxMode.Copy or BoxMode.Carve && onBlock ? hit : hit + n;
         corner = new Int3(Math.Clamp(corner.X, -Reach, Reach), Math.Clamp(corner.Y, 0, MaxHeight), Math.Clamp(corner.Z, -Reach, Reach));
         return true;
     }
@@ -1304,7 +1334,7 @@ public partial class Builder : Node3D
         _boxPreview.Position = center;
         _boxPreview.Scale = dims.G() * Conv.CS + Vector3.One * 0.02f;
         _boxLabel.Position = center + Vector3.Up * (dims.Y * Conv.CS * 0.5f + 0.6f);
-        string what = _boxMode switch { BoxMode.Clear => "clear", BoxMode.Hollow => "hollow", BoxMode.Copy => "copy", _ => "fill" };
+        string what = _boxMode switch { BoxMode.Clear => "clear", BoxMode.Hollow => "hollow", BoxMode.Copy => "copy", BoxMode.Carve => "carve", _ => "fill" };
         _boxLabel.Text = $"{what}  {dims.X} × {dims.Y} × {dims.Z}  ({dims.X * Conv.CS:0.#} × {dims.Y * Conv.CS:0.#} × {dims.Z * Conv.CS:0.#} m)";
         _boxLabel.Modulate = _boxMode == BoxMode.Clear ? new Color(1f, 0.6f, 0.55f) : new Color(0.8f, 1f, 0.85f);
     }
@@ -1323,6 +1353,12 @@ public partial class Builder : Node3D
 
         var changes = new List<Change>();
         bool Inside(Int3 c, Int3 a, Int3 b) => c.X >= a.X && c.Y >= a.Y && c.Z >= a.Z && c.X <= b.X && c.Y <= b.Y && c.Z <= b.Z;
+        if (_boxMode == BoxMode.Carve)
+        {
+            StartCarve(lo, hi);
+            return;
+        }
+
         if (_boxMode == BoxMode.Copy)
         {
             var picked = new HashSet<Int3>();
@@ -1379,7 +1415,7 @@ public partial class Builder : Node3D
         }
 
         Int3 ext = offMax - offMin + new Int3(1, 1, 1);
-        int mo = Orientations.MirrorOf(_selected, _orientation);
+        BlockDef mdef = BlockCatalog.MirrorOf(_selected, _orientation, out int mo);
         for (int x = lo.X; x + ext.X - 1 <= hi.X; x += ext.X)
         for (int y = lo.Y; y + ext.Y - 1 <= hi.Y; y += ext.Y)
         for (int z = lo.Z; z + ext.Z - 1 <= hi.Z; z += ext.Z)
@@ -1392,7 +1428,7 @@ public partial class Builder : Node3D
 
             Int3 anchor = new Int3(x, y, z) - offMin;
             PlaceOne(_selected, anchor, _orientation, changes, animate: false);
-            if (_mirror) PlaceOne(_selected, MirrorAnchor(_selected, anchor, _orientation), mo, changes, animate: false);
+            if (_mirror) PlaceOne(mdef, MirrorAnchor(_selected, anchor, _orientation), mo, changes, animate: false);
         }
 
         if (changes.Count > 0) Sfx.Play2D(this, _selected.MassKg >= 200 ? SoundId.PlaceHeavy : SoundId.PlaceLight, -2f, 0.85f);
@@ -1548,11 +1584,13 @@ public partial class Builder : Node3D
             tools.AddChild(pair);
         }
 
-        _boxButton = Ui.Button("BOX · B", () => SetBoxMode((BoxMode)(((int)_boxMode + 1) % 5)),
-            "Box tool (B): drag out a box to fill it, build a hollow shell, or clear it", "Pill");
+        _boxButton = Ui.Button("BOX · B", () => SetBoxMode((BoxMode)(((int)_boxMode + 1) % 6)),
+            "Box tool (B): drag out a box to fill it, build a hollow shell, clear it, copy it or carve it", "Pill");
         _boxButton.ToggleMode = true;
         tools.AddChild(_boxButton);
         tools.AddChild(Ui.Button("COPY · CTRL C", () => SetBoxMode(BoxMode.Copy), "Copy (Ctrl+C): drag out a box round part of the design, then click to paste it", "Pill"));
+        tools.AddChild(Ui.Button("CARVE · K", () => SetBoxMode(_boxMode == BoxMode.Carve ? BoxMode.Off : BoxMode.Carve),
+            "Carve (K): drag out a box round a turret, hull, nose or bow, then round or bevel its edges to any size", "Pill"));
         _mirrorButton = Ui.Button("MIRROR · M", () => SetMirror(!_mirror), "Build both sides at once (M)", "Pill");
         _mirrorButton.ToggleMode = true;
         tools.AddChild(_mirrorButton);
@@ -1563,6 +1601,13 @@ public partial class Builder : Node3D
         tools.AddChild(Ui.Button("TURN · R T G", () => Rotate(Orientations.RotateAroundY(_orientation, 1)), "Turn the part (R round the up axis, T the side, G the front)", "Pill"));
         tools.AddChild(Ui.Button("FOCUS · F", FocusCamera, "Bring the camera back to the design (F)", "Pill"));
         SetMirror(_mirror);
+
+        _carvePanel = BuildCarvePanel();
+        root.AddChild(_carvePanel);
+        _carvePanel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterBottom);
+        _carvePanel.GrowHorizontal = Control.GrowDirection.Both;
+        _carvePanel.GrowVertical = Control.GrowDirection.Begin;
+        _carvePanel.OffsetBottom = -100;
 
         _armorLegend = BuildArmorLegend();
         root.AddChild(_armorLegend);
@@ -1620,6 +1665,7 @@ public partial class Builder : Node3D
         "[cell]V[/cell][cell]next shape, for armor and glazing: slope, shallow slope (two blocks), outer and inner corners, rounded edge, half block, plate, octagon (Shift goes back)[/cell]" +
         "[cell]M[/cell][cell]mirror mode: build both sides at once[/cell]" +
         "[cell]B[/cell][cell]box tool: drag out a box to fill it, build a hollow shell (a hull in one go), or clear it. Mouse wheel while dragging makes it taller[/cell]" +
+        "[cell]K[/cell][cell]carve: drag out a box round a turret, hull, nose or bow; its plating's edges are rounded or bevelled, any size. The panel picks round or bevel, which edges, how far down and in, and a front/back stretch. Enter keeps it, Esc puts it back[/cell]" +
         "[cell]1-9,  [ ][/cell][cell]pick a block / switch category[/cell]" +
         "[cell]Ctrl+Z / Ctrl+Y[/cell][cell]undo / redo[/cell]" +
         "[/table]\n" +

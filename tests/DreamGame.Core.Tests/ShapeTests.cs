@@ -63,7 +63,7 @@ public class ShapeTests
     [MemberData(nameof(AllShapes))]
     public void MeshesAreClosedAndFaceOutward(BlockShape s)
     {
-        if (s == BlockShape.InnerCorner) return; // two overlapping pieces: closed as a union, not face by face
+        if (s is BlockShape.InnerCorner or BlockShape.Lattice) return; // overlapping pieces: closed as a union, not face by face
         Vector3 sum = Vector3.Zero;
         foreach (Shapes.Face f in Shapes.FacesOf(s))
         {

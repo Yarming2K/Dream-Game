@@ -35,6 +35,8 @@ uniform vec3 antifouling : source_color = vec3(0.45, 0.13, 0.1);
 uniform vec3 boot_top : source_color = vec3(0.08, 0.08, 0.08);
 uniform vec3 deck_color : source_color = vec3(0.33, 0.33, 0.32);
 uniform float panel_lines = 0.0;
+// Relief drawn into plating (see BlockModels.ReliefOf): 0 none, 1 welded steel plate, 2 riveted skin, 3 smooth stealth skin.
+uniform int relief = 0;
 uniform bool glass = false;
 uniform vec3 glass_color : source_color = vec3(0.14, 0.19, 0.22);
 uniform vec3 frame_color : source_color = vec3(0.2, 0.2, 0.2);
@@ -54,6 +56,8 @@ varying vec3 lnrm;
 varying vec3 ppos;
 // The surface's facing in the vehicle's frame (a part's own normal turned the way its block is turned).
 varying vec3 vnrm;
+// 1 on the facets of a carved curve (hull surfaces carry it in UV2): drawn as cast steel, not welded plate.
+varying float curved;
 
 uint hash3(ivec3 p) {
 	uint h = (uint(p.x) * 73856093u) ^ (uint(p.y) * 19349663u) ^ (uint(p.z) * 83492791u);
@@ -121,6 +125,60 @@ void weather(inout vec3 col, inout float m, inout float r, vec3 p, vec3 n, float
 		r = mix(r, 0.96, caked);
 		m = mix(m, 0.0, caked);
 	}
+}
+
+// How far the plating's surface stands proud (meters, small) at a point: weld beads along the seams of welded
+// plate with bolt heads beside some of them, or panel lines with rows of rivets on an airframe. Curved, carved
+// plating is a casting: no seams, shallow pitting all over. Seams run every meter (every half meter on skins).
+float relief_height(vec2 uv, vec3 p, float casting, out float groove) {
+	groove = 0.0;
+	float h = 0.0;
+	if (relief == 1) {
+		vec2 f = fract(uv - 0.25);
+		vec2 e = min(f, 1.0 - f);
+		float d = min(e.x, e.y);
+		float along = e.x < e.y ? uv.y : uv.x;
+		// A weld bead 2.4 cm wide, 3 mm proud, rippled along its length.
+		float bead = max(0.0, 1.0 - (d / 0.012) * (d / 0.012));
+		h += 0.003 * bead * (0.75 + 0.25 * sin(along * 560.0)) * (1.0 - casting);
+		groove = smoothstep(0.012, 0.016, d) * (1.0 - smoothstep(0.016, 0.022, d)) * (1.0 - casting);
+		// Bolt heads 6 cm in from the seams of every other plate, 15 cm apart.
+		vec2 cellid = floor(uv - 0.25);
+		if (mod(cellid.x + cellid.y, 2.0) < 0.5) {
+			float a = fract(along / 0.15 + 0.5) - 0.5;
+			float r = length(vec2(a * 0.15, d - 0.06));
+			h += 0.004 * max(0.0, 1.0 - (r / 0.011) * (r / 0.011)) * (1.0 - casting);
+		}
+		// Cast steel: shallow, uneven pitting.
+		h += casting * 0.0018 * (vnoise(p * 38.0) * 0.65 + vnoise(p * 97.0) * 0.35 - 0.5);
+	} else if (relief == 2) {
+		vec2 f = fract(uv * 2.0 - 0.5);
+		vec2 e = min(f, 1.0 - f) * 0.5;
+		float d = min(e.x, e.y);
+		float along = e.x < e.y ? uv.y : uv.x;
+		// A panel line 3 mm wide, then a row of flush rivets 1.6 cm in, 3.5 cm apart.
+		groove = 1.0 - smoothstep(0.0012, 0.0024, d);
+		h -= 0.0012 * groove;
+		float a = fract(along / 0.035 + 0.5) - 0.5;
+		float r = length(vec2(a * 0.035, d - 0.016));
+		h += 0.0009 * max(0.0, 1.0 - (r / 0.0042) * (r / 0.0042));
+	} else if (relief == 3) {
+		vec2 f = fract(uv - 0.25);
+		vec2 e = min(f, 1.0 - f);
+		groove = (1.0 - smoothstep(0.0008, 0.0018, min(e.x, e.y))) * 0.5;
+		h -= 0.0006 * groove;
+	}
+	return h;
+}
+
+// Tilts a normal by a height field over the surface, from how the position and the height change across the
+// pixel (bump mapping from screen-space derivatives, worked out in fragment()).
+vec3 bumped(vec3 nrm, vec3 dpdx, vec3 dpdy, float dhx, float dhy) {
+	vec3 r1 = cross(dpdy, nrm);
+	vec3 r2 = cross(nrm, dpdx);
+	float det = dot(dpdx, r1);
+	vec3 g = sign(det) * (dhx * r1 + dhy * r2);
+	return normalize(abs(det) * nrm - g);
 }
 
 float fbm(vec3 q) {
@@ -237,6 +295,7 @@ void vertex() {
 	lnrm = NORMAL;
 	ppos = per_part ? INSTANCE_CUSTOM.xyz + orient_basis(int(INSTANCE_CUSTOM.w + 0.5)) * VERTEX : VERTEX;
 	vnrm = per_part ? orient_basis(int(INSTANCE_CUSTOM.w + 0.5)) * NORMAL : NORMAL;
+	curved = UV2.x;
 }
 
 void fragment() {
@@ -271,6 +330,15 @@ void fragment() {
 		}
 		if (masonry > 0) {
 			col = masonry_color(col, p, n, uv, max(max(fwidth(uv.x), fwidth(uv.y)), fwidth(p.y)));
+		}
+		if (relief > 0 && !per_part) {
+			// Welds, bolts, rivets and cast steel, shown by the light; faded out where a pixel is too big to show them.
+			float groove;
+			float h = relief_height(uv, lpos, clamp(curved, 0.0, 1.0), groove);
+			float fade = 1.0 - smoothstep(0.006, 0.02, fwidth(uv.x) + fwidth(uv.y));
+			h *= fade;
+			NORMAL = bumped(NORMAL, dFdx(VERTEX), dFdy(VERTEX), dFdx(h), dFdy(h));
+			col *= 1.0 - 0.25 * groove * fade;
 		}
 		if (panel_lines > 0.0) {
 			// Seams between the plates every meter, and streaks of grime running down the sides.
@@ -398,6 +466,7 @@ void fragment() {
             SetLivery(m, l, def, waterline);
             m.SetShaderParameter("use_shade", true);
             m.SetShaderParameter("panel_lines", def.Kind == BlockKind.Armor && MasonryOf(def) == 0 ? 1f : 0f);
+            m.SetShaderParameter("relief", (int)BlockModels.ReliefOf(def));
             m.SetShaderParameter("masonry", MasonryOf(def));
             m.SetShaderParameter("finish", (int)(l.IsBareMetal && FinishOf(def) == Finish.Paint ? Finish.Metal : FinishOf(def)));
             // The surface's corner shading averages a bit under 1, as with the plain materials.
@@ -436,6 +505,7 @@ void fragment() {
             m.SetShaderParameter("darken", HullMesher.ShadeCompensation);
             m.SetShaderParameter("finish", (int)FinishOf(def));
             m.SetShaderParameter("masonry", MasonryOf(def));
+            m.SetShaderParameter("relief", (int)BlockModels.ReliefOf(def));
         });
 
     /// <summary>An unpainted part: a color and a finish (painted, bare metal, or rubber and the like).</summary>

@@ -49,6 +49,12 @@ public static class HullMesher
 
         /// <summary>Per vertex: 1 on the chamfered edges (where paint wears through first), 0 on the faces.</summary>
         public readonly List<float> Edge = new();
+
+        /// <summary>
+        /// Per vertex: 1 on the facets of a carved curve (a rounded edge or dome), 0 on flat plating. Flat plates
+        /// show their welds and seams; curves are drawn as castings, rough all over.
+        /// </summary>
+        public readonly List<float> Curved = new();
         public readonly List<int> Indices = new();
         public int Triangles => Indices.Count / 3;
     }
@@ -62,14 +68,17 @@ public static class HullMesher
 
     private static Vector3 V(Int3 c) => new(c.X, c.Y, c.Z);
 
-    /// <summary>How light a block's panel is: a stable, slight variation per block, so plating shows.</summary>
+    /// <summary>
+    /// How light a block's panel is: a stable, very slight variation per block. (The plating's welds, seams and
+    /// rivets are drawn by its material; a stronger tint turns smooth carved curves into a patchwork.)
+    /// </summary>
     public static float PanelTint(int panel)
     {
         uint h = (uint)panel * 2654435761u;
         h ^= h >> 15;
         h *= 2246822519u;
         h ^= h >> 13;
-        return 0.9f + (h & 1023) / 1023f * 0.1f;
+        return 0.965f + (h & 1023) / 1023f * 0.035f;
     }
 
     private static float Hash01(int x, int y, int z)
@@ -138,7 +147,7 @@ public static class HullMesher
             BlockShape shape = grid.ShapeAt(c, out int orientation);
             if (shape != BlockShape.Cube)
             {
-                Shaped(surf, c, shape, orientation, cellSize, PanelTint(grid.PanelAt(c)), weathering, Exposed);
+                Shaped(surf, grid, c, shape, orientation, cellSize, PanelTint(grid.PanelAt(c)), weathering, Exposed);
                 continue;
             }
 
@@ -220,28 +229,89 @@ public static class HullMesher
     /// A shaped block (slope, corner, round...): its faces, turned to fit, with the flat ones against a
     /// neighbor that covers them left out. Slanted faces are a little lighter (they catch the sky).
     /// </summary>
-    private static void Shaped(Surface surf, Int3 c, BlockShape shape, int orientation, float cellSize, float tint, bool weathering,
+    private static void Shaped(Surface surf, IHullGrid grid, Int3 c, BlockShape shape, int orientation, float cellSize, float tint, bool weathering,
         Func<Int3, Int3, bool> exposed)
     {
         Vector3 center = V(c) * cellSize;
+        bool carved = CarvedShapes.IsCarved(shape);
         foreach (Shapes.Face f in Shapes.FacesOf(shape))
         {
             bool flat = f.Side != default;
-            if (flat && !exposed(c, Orientations.Apply(orientation, f.Side))) continue;
-            Vector3 n = Vector3.Normalize(Orientations.Apply(orientation, f.Normal));
-            float k = tint * (flat ? 0.92f : 1f);
-            int i0 = surf.Positions.Count;
-            foreach (Vector3 p in f.Points)
+            if (flat)
             {
-                Vector3 w = center + Orientations.Apply(orientation, p) * cellSize;
+                Int3 side = Orientations.Apply(orientation, f.Side);
+                if (!exposed(c, side) || HiddenBy(grid, c, side, f, orientation)) continue;
+            }
+
+            Vector3 n = Vector3.Normalize(Orientations.Apply(orientation, f.Normal));
+            // A carved surface carries on from the plating round it: no darker flat sides.
+            float k = carved ? tint : tint * (flat ? 0.92f : 1f);
+            int i0 = surf.Positions.Count;
+            for (int i = 0; i < f.Points.Count; i++)
+            {
+                Vector3 w = center + Orientations.Apply(orientation, f.Points[i]) * cellSize;
                 surf.Positions.Add(w);
-                surf.Normals.Add(n);
+                // Facets of a curve take the curve's own normal at each corner, so they shade as one smooth surface.
+                surf.Normals.Add(f.Normals != null ? Vector3.Normalize(Orientations.Apply(orientation, f.Normals[i])) : n);
                 surf.Shade.Add(Clamp1(k * (weathering ? Weathering(w) : 1f)));
                 surf.Edge.Add(0f);
+                surf.Curved.Add(f.Normals != null ? 1f : 0f);
             }
 
             for (int i = 1; i + 1 < f.Points.Count; i++) AddTri(surf, i0, i0 + i, i0 + i + 1, n);
         }
+    }
+
+    /// <summary>
+    /// Whether a shaped block's flat face against a neighbor is buried in that neighbor's own shape (two pieces
+    /// of one carved curve, a slope against the next slope): such faces can never be seen, so they're left out.
+    /// </summary>
+    private static bool HiddenBy(IHullGrid grid, Int3 c, Int3 side, Shapes.Face f, int orientation)
+    {
+        Int3 nb = c + side;
+        if (grid.SurfaceAt(nb) < 0) return false;
+        BlockShape ns = grid.ShapeAt(nb, out int no);
+        if (ns == BlockShape.Cube) return true;
+        // The neighbor's own faces on the side touching this one, in its frame.
+        Vector3 back = Orientations.ApplyInverse(no, -V(side));
+        var nSide = new Int3((int)MathF.Round(back.X), (int)MathF.Round(back.Y), (int)MathF.Round(back.Z));
+        List<Shapes.Face> against = null;
+        foreach (Shapes.Face g in Shapes.FacesOf(ns))
+            if (g.Side == nSide)
+                (against ??= new List<Shapes.Face>()).Add(g);
+        if (against == null) return false;
+
+        Vector3 sv = V(side);
+        Vector3 mid = Vector3.Zero;
+        foreach (Vector3 p in f.Points) mid += p;
+        mid /= f.Points.Count;
+        bool Covered(Vector3 local)
+        {
+            // From this block's frame into the neighbor's, on the face they share.
+            Vector3 q = Orientations.ApplyInverse(no, Orientations.Apply(orientation, local) - sv);
+            foreach (Shapes.Face g in against)
+                if (InPolygon(g, q))
+                    return true;
+            return false;
+        }
+
+        if (!Covered(mid)) return false;
+        foreach (Vector3 p in f.Points)
+            if (!Covered(mid + (p - mid) * 0.999f))
+                return false;
+        return true;
+    }
+
+    /// <summary>Whether a point on a face's plane lies inside it (a convex polygon), give or take a hair.</summary>
+    private static bool InPolygon(Shapes.Face g, Vector3 q)
+    {
+        for (int i = 0; i < g.Points.Count; i++)
+        {
+            Vector3 a = g.Points[i], b = g.Points[(i + 1) % g.Points.Count];
+            if (Vector3.Dot(Vector3.Cross(b - a, q - a), g.Normal) < -1e-5f) return false;
+        }
+
+        return true;
     }
 
     /// <summary>Two axes across a face, ordered so that u × v points along the face's normal.</summary>
@@ -266,6 +336,7 @@ public static class HullMesher
             s.Normals.Add(n);
             s.Shade.Add(Clamp1(ao[i] * tint * (weathering ? Weathering(p[i]) : 1f)));
             s.Edge.Add(edge);
+            s.Curved.Add(0f);
         }
 
         // Split along the diagonal that keeps corner shading smooth.
@@ -291,12 +362,14 @@ public static class HullMesher
         s.Normals.Add(n);
         s.Shade.Add(Clamp1(ao / poly.Count * tint * (weathering ? Weathering(mid / poly.Count) : 1f)));
         s.Edge.Add(0f);
+        s.Curved.Add(0f);
         foreach ((Vector3 p, float a) in poly)
         {
             s.Positions.Add(p);
             s.Normals.Add(n);
             s.Shade.Add(Clamp1(a * tint * (weathering ? Weathering(p) : 1f)));
             s.Edge.Add(0f);
+            s.Curved.Add(0f);
         }
 
         for (int i = 0; i < poly.Count; i++)
@@ -312,6 +385,7 @@ public static class HullMesher
             s.Normals.Add(n);
             s.Shade.Add(Clamp1(tint * (weathering ? Weathering(p[i]) : 1f)));
             s.Edge.Add(edge);
+            s.Curved.Add(0f);
         }
 
         AddTri(s, i0, i0 + 1, i0 + 2, n);
