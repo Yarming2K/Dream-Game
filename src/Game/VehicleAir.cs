@@ -802,8 +802,10 @@ render_mode blend_mix, cull_disabled, unshaded, depth_draw_never, shadows_disabl
 uniform float strength = 0.0;
 
 void fragment() {
-	// Along the cone: a sharp front edge (the shock), thinning out behind.
-	float along = UV.y;
+	// Along the cone: a sharp front edge (the shock), thinning out behind. (A CylinderMesh lays its side over the top
+	// half of UV space, 0 at the narrow front to 0.5 at the back, so double it to run 0 to 1; before, the fade
+	// behind never happened and the cloud ended in a hard edge.)
+	float along = UV.y * 2.0;
 	float fade = smoothstep(0.0, 0.12, along) * (1.0 - smoothstep(0.45, 1.0, along));
 	float n = (sin(UV.x * 41.0 + TIME * 23.0) * 0.5 + 0.5) * (sin(UV.x * 97.0 - TIME * 31.0 + along * 12.0) * 0.5 + 0.5);
 	float rim = pow(1.0 - abs(dot(NORMAL, VIEW)), 1.4);
