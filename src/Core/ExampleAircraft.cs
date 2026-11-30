@@ -399,6 +399,139 @@ public static partial class ExampleDesigns
     }
 
     /// <summary>
+    /// Shearwater: a single-engine multirole fighter of today at full size, 14.5 m long with a 10.5 m span, after the
+    /// lightweight supersonic fighters (the F-16, the Gripen), and built with the carve tool so its body is one
+    /// smooth shape rather than boxes: a radar nose, a bubble canopy, an intake under the cockpit, a body that swells
+    /// round the engine with its sides carved round and every corner domed, thin strakes running from the cockpit to
+    /// the wing root (half a metre thick where they meet the body, sharp at the edge), a spine from the canopy to the
+    /// fin, a cropped delta wing with flaperons, all-moving tailplanes on fairings beside the nozzle, a radar missile
+    /// on each wingtip, and a cannon in the left shoulder. One built jet as big as they come (a ramp intake, eight
+    /// compressors, four afterburners, a full-size nozzle) pushes it just past the speed of sound. Low-vis grey.
+    /// </summary>
+    public static Blueprint Shearwater()
+    {
+        var d = new Draft();
+        int upright = Orientations.RotateAroundZ(0, 1);
+        BoxCarve Mirror(int s, BoxCarve right) => s > 0 ? right : right.MirroredX();
+
+        // Inside first: the radar nose, the pilot under the canopy, the jet down the middle (back to front: a
+        // full-size nozzle, four afterburners, four turbines, the core, eight compressors and a ramp intake, as big
+        // as a built jet gets, for one engine to push it past the speed of sound), fuel either side of it, and the
+        // cannon in the left shoulder with its rounds beside it.
+        d.Set(0, 2, -15, "radome");
+        d.Set(0, 3, -9, "pilot_seat");
+        d.Set(0, 4, -9, "canopy_bubble");
+        d.Set(0, 2, 12, "jet_nozzle_large");
+        for (int z = 8; z <= 11; z++) d.Set(0, 2, z, "jet_afterburner");
+        for (int z = 4; z <= 7; z++) d.Set(0, 2, z, "jet_turbine");
+        d.Set(0, 2, 3, "jet_core");
+        for (int z = -5; z <= 2; z++) d.Set(0, 2, z, "jet_compressor");
+        d.Set(0, 2, -6, "jet_intake_ramp");
+        foreach (int x in new[] { -1, 1 })
+            for (int z = -1; z <= 2; z++)
+                d.Set(x, 2, z, "fuel_tank");
+        d.Set(-2, 3, -3, "breech_40ac");
+        d.Set(-2, 3, -4, "barrel");
+        d.Set(-2, 3, -5, "barrel");
+        d.Set(-1, 3, -3, "ammo_ap");
+
+        // The airframe, as a few boxes each carved whole (a curve only looks smooth where one carve spans it): the
+        // forward fuselage three cells across; the body round the engine five across and four deep, its spine and
+        // shoulders in one; the intake trunk under the cockpit (an intake for its mouth; inside, the duct turns up to
+        // the engine's own intake); and the strakes. The row at the wing's height runs unbroken from the strakes to
+        // the fairings beside the nozzle, so the strakes, the wings and the tailplanes all meet a flat side.
+        d.Fill(-1, 1, 1, 3, -12, -6, "airframe");
+        d.Fill(-2, 2, 1, 4, -5, 11, "airframe");
+        d.Set(0, 0, -8, "jet_intake");
+        d.Fill(-1, 1, 0, 0, -8, 5, "airframe");
+        foreach (int s in new[] { -1, 1 })
+        {
+            d.Fill(2 * s, 2 * s, 2, 2, -11, -6, "airframe");
+            d.Set(2 * s, 2, 12, "airframe");
+        }
+
+        // Carving. The body: its shoulders rounded two cells each way (the broad, blended back of a modern fighter),
+        // its belly corners rounded, and its back sloping down behind the fin to the top of the nozzle.
+        d.Carve(-2, 2, 1, 4, -5, 11, new BoxCarve().Set(2, CarveKind.Round, 2, 2).Set(3, CarveKind.Round, 2, 2)
+            .Set(6, CarveKind.Round, 1, 1).Set(7, CarveKind.Round, 1, 1).Set(1, CarveKind.Round, 2, 4).Set(5, CarveKind.Round, 1, 2));
+        // The spine rising out of the cockpit's line behind the canopy.
+        d.Carve(-2, 2, 4, 4, -5, -2, new BoxCarve().Set(0, CarveKind.Round, 1, 4));
+        foreach (int s in new[] { -1, 1 })
+        {
+            int x = 2 * s;
+            // The body's sides taper in at each end, domed at the corners (all but the wing's row).
+            BoxCarve Ends() => new BoxCarve().Set(9, CarveKind.Round, 1, 3).Set(11, CarveKind.Round, 1, 3);
+            d.Carve(x, x, 3, 4, -5, 11, Mirror(s, Ends().Set(3, CarveKind.Round, 1, 1).Set(0, CarveKind.Round, 1, 3).Set(1, CarveKind.Round, 1, 3)));
+            d.Carve(x, x, 1, 1, -5, 11, Mirror(s, Ends().Set(7, CarveKind.Round, 1, 1).Set(4, CarveKind.Round, 1, 3).Set(5, CarveKind.Round, 1, 3)));
+
+            // The strakes: a lens in section, thick at the body and sharp at the edge, their leading edges running
+            // out from the cockpit to where the wing's begins; and the fairings beside the nozzle, closed off round.
+            BoxCarve Lens() => new BoxCarve().Set(3, CarveKind.Round, 1, 1).Set(7, CarveKind.Round, 1, 1);
+            d.Carve(x, x, 2, 2, -11, -6, Mirror(s, Lens().Set(9, CarveKind.Slope, 1, 6)));
+            d.Carve(x, x, 2, 2, 9, 12, Mirror(s, Lens().Set(11, CarveKind.Round, 1, 2)));
+        }
+
+        // The tail round the afterburners, rounded where the sides have tapered away and drawn in round the nozzle.
+        d.Carve(-1, 1, 1, 3, 9, 11, BoxCarve.All(CarveKind.Round, 1, e => e is 2 or 3 or 6 or 7)
+            .Set(10, CarveKind.Round, 1, 3).Set(11, CarveKind.Round, 1, 3));
+
+        // The forward fuselage: rounded underneath ahead of the intake, and all round where it meets the radar nose
+        // (the canopy sits on its flat top behind that).
+        d.Carve(-1, 1, 1, 3, -12, -9, new BoxCarve().Set(6, CarveKind.Round, 1, 1).Set(7, CarveKind.Round, 1, 1));
+        d.Carve(-1, 1, 1, 3, -12, -12, new BoxCarve().Set(2, CarveKind.Round, 1, 1).Set(3, CarveKind.Round, 1, 1));
+
+        // The intake trunk: a rounded lip, and behind the main wheels faired up into the belly.
+        d.Carve(-1, 1, 0, 0, -8, 5, new BoxCarve().Set(4, CarveKind.Round, 1, 1).Set(8, CarveKind.Round, 1, 1)
+            .Set(9, CarveKind.Round, 1, 1).Set(5, CarveKind.Round, 1, 4).Set(10, CarveKind.Round, 1, 3).Set(11, CarveKind.Round, 1, 3));
+
+        // Hollow wherever nothing shows (a fighter is a thin skin round its engine and fuel): the nose behind the
+        // radar, the duct from the intake to the engine, the body beside the engine, the middle of the row over the
+        // intake trunk (its sides hold the trunk on), and the row under the spine.
+        for (int z = -12; z <= -7; z++) d.Remove(0, 2, z);
+        foreach (int x in new[] { -1, 1 })
+        {
+            for (int z = -5; z <= -2; z++) d.Remove(x, 2, z);
+            for (int z = 3; z <= 10; z++) d.Remove(x, 2, z);
+        }
+
+        for (int z = -8; z <= 3; z++) d.Remove(0, 1, z);
+        for (int x = -1; x <= 1; x++)
+            for (int z = -5; z <= 8; z++)
+                if (d.IdAt(x, 3, z) == "airframe") d.Remove(x, 3, z);
+
+        // Wings: a cropped delta, its leading edge swept 45° on from the end of the strake's, flaperons all along the
+        // straight trailing edge.
+        foreach (int s in new[] { -1, 1 })
+        {
+            List<Chord> wing = Planform(d, new Int3(3 * s, 2, 0), new Int3(s, 0, 0), -5, 3, "SSSSSSS", "FFFFFFF");
+            foreach (Chord c in wing) d.Set(s * (3 + c.Column), 2, c.Trail, "control_surface");
+
+            // All-moving tailplanes on the fairings.
+            foreach (Chord c in Planform(d, new Int3(3 * s, 2, 0), new Int3(s, 0, 0), 9, 12, "SSSS", "FFFF"))
+                for (int z = c.Lead; z <= c.Trail; z++) d.Set(s * (3 + c.Column), 2, z, "control_surface");
+        }
+
+        // The fin on the spine, swept 45°, with its rudder.
+        foreach (Chord c in Planform(d, new Int3(0, 5, 0), Int3.Up, 3, 8, "SSSSS", "FFFFF"))
+            if (c.Column is >= 1 and <= 3) d.Set(0, 5 + c.Column, c.Trail, "control_surface", upright);
+
+        // A radar missile on each wingtip rail (out on the tips they cost less drag than under the wing).
+        foreach (int s in new[] { -1, 1 })
+        {
+            d.Set(10 * s, 2, 3, "missile_rail");
+            d.Set(10 * s, 2, 2, "missile_motor");
+            d.Set(10 * s, 2, 1, "missile_fins");
+            d.Set(10 * s, 2, 0, "missile_warhead");
+            d.Set(10 * s, 2, -1, "seeker_radar");
+        }
+
+        // Folding gear under the intake trunk: a steering nose leg and the main legs just behind the center of mass.
+        d.Set(0, -1, -5, "landing_gear_steer");
+        foreach (int s in new[] { -1, 1 }) d.Set(s, -1, 2, "landing_gear");
+        return d.Build("Shearwater (multirole fighter)", "lowvis");
+    }
+
+    /// <summary>
     /// Swallow: an early swept-wing jet fighter at full size, 11.5 m long with a 10.5 m span, after the first jet
     /// fighters to fight each other: a round nose intake with the duct running under the cockpit to one jet behind it,
     /// a framed bubble canopy, wings, tailplane and fin all swept back about 34°, two cannon beside the intake, and

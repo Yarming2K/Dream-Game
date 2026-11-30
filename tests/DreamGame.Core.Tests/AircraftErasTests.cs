@@ -327,4 +327,33 @@ public class AircraftErasTests
         Assert.Contains(carved, d => CarvedShapes.RecipeOf(d.Shape).Any(c => c.Kind == CarveKind.Dome));
         Assert.DoesNotContain(bp.Blocks, b => b.Id.EndsWith("_round") && b.Id.StartsWith("airframe"));
     }
+
+    [Fact]
+    public void TheCarvedFighterGoesSupersonicOnOneEngine()
+    {
+        Blueprint bp = ExampleDesigns.Shearwater();
+        VehicleAnalysis a = A(bp);
+        Assert.Equal(MobilityMode.Plane, a.Mode);
+        Assert.Empty(a.Disconnected);
+        Assert.DoesNotContain(a.Warnings, w => w.Severity != Severity.Info);
+        Assert.True(a.Air.CanFly && a.Air.HasRoll && a.Air.HasPitch && a.Air.HasYaw);
+        Assert.True(a.Air.MaxPitchDeg > 12f, $"pitch {a.Air.MaxPitchDeg:0}°");
+        Assert.True(Aero.TakeoffRunM(a.Air.StallSpeedMs, a.Air.StaticThrustN, a.MassKg) < Aero.LongTakeoffRunM);
+        // One built jet with an afterburner takes it past the speed of sound (about 1,225 km/h at sea level).
+        BuiltJet jet = Assert.Single(a.BuiltJets);
+        Assert.True(jet.Runs && jet.Stats.HasAfterburner && jet.Stats.RampIntake);
+        Assert.True(a.Air.TopSpeedMs * 3.6f > 1240f, $"top {a.Air.TopSpeedMs * 3.6f:0} km/h");
+        Assert.Equal(2, a.Missiles.Count(m => m.Valid));
+        GunInfo gun = Assert.Single(a.Guns);
+        Assert.True(gun.Valid && !gun.MuzzleBlocked);
+        // A light fighter's size: 13 to 16 m long, 9 to 12 m across.
+        float length = (a.Max.Z - a.Min.Z + 1) * Blueprint.CellSize, span = (a.Max.X - a.Min.X + 1) * Blueprint.CellSize;
+        Assert.InRange(length, 13f, 16f);
+        Assert.InRange(span, 9f, 12f);
+        // Carved, not built from named shapes: well over half its airframe is carved, with domed corners.
+        var airframe = bp.Blocks.Select(b => BlockCatalog.Get(b.Id)).Where(d => (d.BaseId ?? d.Id) == "airframe").ToList();
+        Assert.True(airframe.Count(d => d.Id.Contains('~')) > airframe.Count / 2, $"{airframe.Count(d => d.Id.Contains('~'))} of {airframe.Count} carved");
+        Assert.Contains(airframe, d => CarvedShapes.IsCarved(d.Shape) && CarvedShapes.RecipeOf(d.Shape).Any(c => c.Kind == CarveKind.Dome));
+        Assert.DoesNotContain(bp.Blocks, b => b.Id.StartsWith("airframe_"));
+    }
 }

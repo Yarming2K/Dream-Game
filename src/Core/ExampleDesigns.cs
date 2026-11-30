@@ -181,7 +181,7 @@ public static partial class ExampleDesigns
     {
         ("Land", new[] { Warden(), Vanguard(), Jackal(), Juggernaut(), Bulwark(), Hailstorm(), Skyguard(), PalisadeLauncher(), PalisadeRadar(), Mole() }),
         ("Sea", new[] { Corsair(), Trident(), Barracuda(), Colossus() }),
-        ("Air", new[] { Shrike(), Kittiwake(), Swallow(), Tern(), Starling(), Nightjar(), Halcyon(), Seraph(), Kestrel(), Falcon(), Lancer(), Hornet(), Wasp(), Zephyr() }),
+        ("Air", new[] { Shrike(), Kittiwake(), Swallow(), Tern(), Starling(), Shearwater(), Nightjar(), Halcyon(), Seraph(), Kestrel(), Falcon(), Lancer(), Hornet(), Wasp(), Zephyr() }),
     };
 
     public static IReadOnlyList<Blueprint> All => ByFront.SelectMany(g => g.Designs).ToArray();
