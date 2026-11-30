@@ -269,6 +269,136 @@ public static partial class ExampleDesigns
     }
 
     /// <summary>
+    /// Kittiwake: a twin-engine medium bomber of the Second World War at full size, 17 m long with a 20.5 m span, and
+    /// the example built with the carve tool. Its fuselage is a box of airframe carved round along its length, its nose
+    /// a box of glazing carved into a glass dome for the bomb aimer, the cockpit a rounded glass greenhouse, and the
+    /// tail a cone that tapers and rises to the twin fins. Two radials in nacelles carved round and tapered behind,
+    /// tapered wings with round tips, four 250 kg bombs in the bay, a glazed dorsal turret with a 40 mm gun, and a
+    /// steering nose wheel. Olive drab.
+    /// </summary>
+    public static Blueprint Kittiwake()
+    {
+        var d = new Draft();
+        const int nose = -18, tail = 15;
+
+        // Inside first (the fuselage fills round them): the pilot under the greenhouse, then the bomb bay and the fuel
+        // at the center of mass, so dropping the bombs or burning the fuel hardly changes the trim.
+        d.Set(0, 6, -11, "pilot_seat");
+        for (int z = -4; z <= -1; z++) d.Set(0, 2, z, "bomb_rack");
+        foreach (int x in new[] { -1, 1 })
+            for (int z = -4; z <= -1; z++)
+                d.Set(x, 4, z, "fuel_tank");
+
+        // The dorsal turret behind the cockpit: a 40 mm gun and its gunner under a glass bubble, fed through the
+        // ring from the flak and HE racks under it.
+        d.Set(0, 6, -3, "ammo_flak");
+        d.Set(0, 5, -3, "ammo_he");
+        d.Set(0, 7, -3, "turret_ring");
+        d.Set(0, 8, -3, "breech_40ac");
+        d.Set(0, 8, -4, "barrel");
+        d.Set(0, 8, -5, "barrel");
+        d.Set(0, 8, -2, "gunner_seat");
+
+        // The engines: a radial at the front of each nacelle, its propeller ahead, the main wheels under the back of
+        // the nacelle just behind the center of mass, and a steering nose wheel under the nose (so the elevator can
+        // rotate it up on its main wheels for take-off).
+        foreach (int s in new[] { -1, 1 })
+        {
+            d.Set(7 * s, 4, -11, "aero_engine_radial");
+            d.Set(7 * s, 4, -12, "air_propeller_large");
+            d.Set(7 * s, 1, -1, "landing_gear");
+        }
+
+        d.Set(0, 1, -14, "landing_gear_steer");
+
+        // The fuselage: a box 2.5 m square, glass for the nose, carved round along its length (a metre's rounding on
+        // each long edge); the nose carved into a dome 2 m deep; the tail tapering in and rising to a cone.
+        // A hollow shell a cell thick, closed at the nose and tail: the crew, the bombs and the fuel ride inside.
+        for (int z = nose; z <= tail; z++)
+        for (int y = 2; y <= 6; y++)
+        for (int x = -2; x <= 2; x++)
+            if (Math.Abs(x) == 2 || y == 2 || y == 6 || z == nose || z == tail)
+                d.SetIfFree(x, y, z, z <= nose + 3 ? "glazing" : "airframe");
+        bool Long(int e) => e is 2 or 3 or 6 or 7;
+        BoxCarve body = BoxCarve.All(CarveKind.Round, 2, Long);
+        d.Carve(-2, 2, 2, 6, nose, tail, body);
+        BoxCarve noseCarve = BoxCarve.All(CarveKind.Round, 2, Long);
+        foreach (int e in new[] { 0, 4, 8, 9 }) noseCarve.Set(e, CarveKind.Round, 2, 4);
+        d.Carve(-2, 2, 2, 6, nose, nose + 4, noseCarve);
+        var tailCarve = new BoxCarve().Set(1, CarveKind.Round, 1, 4).Set(5, CarveKind.Round, 3, 9)
+            .Set(10, CarveKind.Round, 2, 9).Set(11, CarveKind.Round, 2, 9);
+        d.Carve(-2, 2, 2, 6, 6, tail, tailCarve);
+
+        // The cockpit: a greenhouse of glazing over the pilot, its roof and front rounded, its back sloping down.
+        d.Fill(-1, 1, 7, 8, -13, -9, "glazing");
+        var canopy = new BoxCarve().Set(0, CarveKind.Round, 1, 2).Set(2, CarveKind.Round, 1, 1).Set(3, CarveKind.Round, 1, 1)
+            .Set(8, CarveKind.Round, 1, 2).Set(9, CarveKind.Round, 1, 2).Set(1, CarveKind.Slope, 2, 2);
+        d.Carve(-1, 1, 7, 8, -13, -9, canopy);
+
+        // The turret's glass bubble round the gunner and the gun.
+        d.Fill(-1, 1, 8, 9, -4, -1, "glazing");
+        d.Carve(-1, 1, 8, 9, -4, -1, BoxCarve.All(CarveKind.Round, 1, e => !BoxEdges.IsBottom(e)));
+
+        // The nacelles behind the radials: carved round, tapering to a point behind the wing.
+        foreach (int s in new[] { -1, 1 })
+        {
+            int x0 = Math.Min(6 * s, 8 * s), x1 = Math.Max(6 * s, 8 * s);
+            d.Fill(x0, x1, 2, 5, -9, 0, "airframe");
+            BoxCarve nacelle = BoxCarve.All(CarveKind.Round, 1, Long);
+            nacelle.Set(1, CarveKind.Round, 1, 4).Set(5, CarveKind.Round, 2, 5).Set(10, CarveKind.Round, 1, 4).Set(11, CarveKind.Round, 1, 4);
+            d.Carve(x0, x1, 2, 5, -9, 0, nacelle);
+        }
+
+        // Wings: 4.5 m deep at the root (a bomber's load wants a big wing), straight leading edges swept a little near
+        // the tips, trailing edges tapering forward outboard of the nacelles, round tips, ailerons outboard. They run
+        // through the nacelles.
+        foreach (int s in new[] { -1, 1 })
+        {
+            var outDir = new Int3(s, 0, 0);
+            List<Chord> wing = Planform(d, new Int3(3 * s, 3, 0), outDir, -9, -1, "FFFFFFFFFFFFTTFF", "FFFFFFttttFFFF");
+            foreach (Chord c in wing.Where(c => c.Column >= 11))
+                d.Set(s * (3 + c.Column), 3, c.Trail, "control_surface");
+            Chord tip = wing[^1];
+            d.Set(s * 21, 3, tip.Lead, "wing_round", Edge(new Int3(s, 0, -1), Int3.Up));
+            d.Set(s * 21, 3, tip.Trail, "wing_round", Edge(new Int3(s, 0, 1), Int3.Up));
+            for (int z = tip.Lead + 1; z < tip.Trail; z++) d.Set(s * 21, 3, z, "wing");
+        }
+
+        // Tailplane with deep elevators (enough to lift the nose wheel off at take-off speed), and twin fins with
+        // rudders standing on its tips.
+        int upright = Orientations.RotateAroundZ(0, 1);
+        foreach (int s in new[] { -1, 1 })
+        {
+            for (int x = 3; x <= 7; x++)
+            {
+                d.SetIfFree(x * s, 5, 11, "wing");
+                d.SetIfFree(x * s, 5, 12, "control_surface");
+                d.SetIfFree(x * s, 5, 13, "control_surface");
+            }
+
+            for (int y = 3; y <= 9; y++)
+            {
+                if (y == 5) continue;
+                d.Set(8 * s, y, 11, "wing", upright);
+                d.Set(8 * s, y, 12, "wing", upright);
+                d.Set(8 * s, y, 13, "control_surface", upright);
+            }
+
+            d.Set(8 * s, 5, 11, "wing", upright);
+            d.Set(8 * s, 5, 12, "wing", upright);
+            d.Set(8 * s, 5, 13, "control_surface", upright);
+            d.Set(8 * s, 10, 11, "wing_round", Edge(new Int3(0, 1, -1), Int3.Right));
+            d.Set(8 * s, 10, 12, "wing_round", Edge(new Int3(0, 1, 1), Int3.Right));
+        }
+
+        // Exhaust stacks along the nacelles.
+        foreach (int s in new[] { -1, 1 })
+            foreach (int x in new[] { 5, 9 })
+                d.Set(x * s, 4, -9, "exhaust_stacks", Orient(new Int3(x * s > 0 ? -1 : 1, 0, 0) * (x == 5 ? -1 : 1), new Int3(0, 0, -1)));
+        return d.Build("Kittiwake (medium bomber)", "olive");
+    }
+
+    /// <summary>
     /// Swallow: an early swept-wing jet fighter at full size, 11.5 m long with a 10.5 m span, after the first jet
     /// fighters to fight each other: a round nose intake with the duct running under the cockpit to one jet behind it,
     /// a framed bubble canopy, wings, tailplane and fin all swept back about 34°, two cannon beside the intake, and

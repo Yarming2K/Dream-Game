@@ -299,4 +299,32 @@ public class AircraftErasTests
         Assert.Empty(a.Disconnected);
         Assert.Contains(ExampleDesigns.Tern().Blocks, b => b.Id == "canopy_highback");
     }
+
+    /// <summary>The bomber built with the carve tool flies cleanly, carries its load, and really is carved.</summary>
+    [Fact]
+    public void TheCarvedBomberFliesAndIsRoundNotBoxy()
+    {
+        Blueprint bp = ExampleDesigns.Kittiwake();
+        VehicleAnalysis a = A(bp);
+        Assert.Equal(MobilityMode.Plane, a.Mode);
+        Assert.Empty(a.Disconnected);
+        Assert.DoesNotContain(a.Warnings, w => w.Severity != Severity.Info);
+        Assert.True(a.Air.CanFly && a.Air.HasRoll && a.Air.HasPitch && a.Air.HasYaw);
+        Assert.True(a.Air.MaxPitchDeg > 9f, $"pitch {a.Air.MaxPitchDeg:0}°");
+        Assert.True(Aero.TakeoffRunM(a.Air.StallSpeedMs, a.Air.StaticThrustN, a.MassKg) < Aero.LongTakeoffRunM);
+        Assert.Equal(4, a.BombRacks.Count);
+        GunInfo gun = Assert.Single(a.Guns);
+        Assert.True(gun.Valid && gun.FlakRounds > 0);
+        // A medium bomber's size: 15 to 20 m long, 18 to 24 m across.
+        float length = (a.Max.Z - a.Min.Z + 1) * Blueprint.CellSize, span = (a.Max.X - a.Min.X + 1) * Blueprint.CellSize;
+        Assert.InRange(length, 15f, 20f);
+        Assert.InRange(span, 18f, 24f);
+        // Carved: the fuselage, nacelles and tail are carved airframe, the nose and canopies carved glass, and no
+        // named shapes stand in for curves.
+        var carved = bp.Blocks.Where(b => b.Id.Contains('~')).Select(b => BlockCatalog.Get(b.Id)).ToList();
+        Assert.True(carved.Count(d => d.BaseId == "airframe") > 150, $"{carved.Count(d => d.BaseId == "airframe")} carved airframe blocks");
+        Assert.True(carved.Count(d => d.BaseId == "glazing") > 40);
+        Assert.Contains(carved, d => CarvedShapes.RecipeOf(d.Shape).Any(c => c.Kind == CarveKind.Dome));
+        Assert.DoesNotContain(bp.Blocks, b => b.Id.EndsWith("_round") && b.Id.StartsWith("airframe"));
+    }
 }
