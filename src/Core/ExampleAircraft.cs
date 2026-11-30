@@ -231,7 +231,7 @@ public static partial class ExampleDesigns
                 d.Set(s, 4, z, "airframe_round", Facing(new Int3(s, 1, 0)));
 
         // Exhaust stacks along each side of the cowling.
-        foreach (int s in new[] { -1, 1 }) d.Set(2 * s, 3, -8, "exhaust_stacks", Orient(new Int3(-s, 0, 0), new Int3(0, 0, -1)));
+        foreach (int s in new[] { -1, 1 }) d.Set(2 * s, 3, -7, "exhaust_stacks", Orient(new Int3(-s, 0, 0), new Int3(0, 0, -1)));
 
         // Tailplane with elevators and round tips.
         foreach (int s in new[] { -1, 1 })

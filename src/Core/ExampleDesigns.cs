@@ -596,7 +596,7 @@ public static partial class ExampleDesigns
         d.Set(1, 5, -2, "periscope");
         foreach (int s in new[] { -1, 1 })
         {
-            d.Set(3 * s, 3, -2, "smoke_launcher", Orient(new Int3(-s, 0, 0), new Int3(0, 1, 0)));
+            d.Set(3 * s, 3, -1, "smoke_launcher", Orient(new Int3(-s, 0, 0), new Int3(0, 1, 0)));
             d.Set(3 * s, 3, 0, "spare_tracks", Orient(new Int3(-s, 0, 0), new Int3(0, 0, -1)));
             foreach (int z in new[] { -1, 2 }) d.Set(4 * s, 1, z, "toolbox", Orient(new Int3(-s, 0, 0), new Int3(0, 0, -1)));
             d.Set(s, 1, 6, "exhaust", Orient(new Int3(0, 0, -1), new Int3(0, 1, 0)));
@@ -629,6 +629,8 @@ public static partial class ExampleDesigns
         d.Set(1, 1, 2, "engine_small");
         d.Set(0, 1, 2, "fuel_tank");
 
+        // The front corners square, a fender each for a headlight to sit on.
+        foreach (int s in new[] { -1, 1 }) d.Set(2 * s, 1, -4, "armor_light");
         d.Fill(-2, 2, 0, 1, -4, -4, "armor_light_slope");
         d.Fill(-2, 2, 2, 2, -3, -3, "armor_light_slope");
         d.Set(0, 2, -1, "turret_ring");
@@ -919,7 +921,7 @@ public static partial class ExampleDesigns
         d.Fill(-2, 2, deck + 3, deck + 3, -2, 3, "armor_light");
         ChamferEdge(d, -2, 2, deck + 3, -2, 3, "armor_light");
         // The mast behind it with the radar, a searchlight and an antenna on the wheelhouse roof.
-        d.Set(0, deck + 8, 3, "mast_pole");
+        d.Set(0, deck + 8, 2, "mast_pole");
         d.Set(0, deck + 4, 1, "radar");
         d.Set(-1, deck + 4, -1, "searchlight");
         d.Set(1, deck + 4, 2, "antenna");
@@ -951,7 +953,8 @@ public static partial class ExampleDesigns
             d.Set(3 * s, deck + 1, 6, "liferaft");
             d.Set(2 * s, deck + 1, bow + 5, "bollard");
             d.Set(3 * s, deck + 1, stern - 1, "bollard");
-            d.Set(s * (hw(bow + 4) + 1), deck - 1, bow + 4, "anchor", Orient(new Int3(-s, 0, 0), new Int3(0, -1, 0)));
+            // (Where the bow's sides have straightened, so each sits against flat plating.)
+            d.Set(s * (hw(bow + 9) + 1), deck - 1, bow + 9, "anchor", Orient(new Int3(-s, 0, 0), new Int3(0, -1, 0)));
         }
 
         DeckRails(d, hw, bow + 6, stern - 2, deck);
@@ -1097,7 +1100,7 @@ public static partial class ExampleDesigns
         // Anchors either side of the bow, bollards, and guard rails down both sides.
         foreach (int s in new[] { -1, 1 })
         {
-            d.Set(s * (hw(-57) + 1), deck, -57, "anchor", Orient(new Int3(-s, 0, 0), new Int3(0, -1, 0)));
+            d.Set(s * (hw(-47) + 1), deck, -47, "anchor", Orient(new Int3(-s, 0, 0), new Int3(0, -1, 0)));
             d.Set(2 * s, fc + 1, -55, "bollard");
             d.Set(s * (hw(-30) - 1), fc + 1, -42, "bollard");
             d.Set(s * (hw(60) - 1), deck + 1, 60, "bollard");
@@ -1234,6 +1237,8 @@ public static partial class ExampleDesigns
         d.Set(-1, 1, 2, "engine_small");
         d.Set(1, 1, 2, "engine_small");
         d.Set(0, 1, 2, "fuel_tank");
+        // The front corners square, a fender each for a headlight to sit on.
+        foreach (int s in new[] { -1, 1 }) d.Set(2 * s, 1, -4, "armor_light");
         d.Fill(-2, 2, 0, 1, -4, -4, "armor_light_slope");
         d.Fill(-2, 2, 2, 2, -3, -3, "armor_light_slope");
         d.Set(0, 2, -1, "turret_ring");
@@ -2229,7 +2234,12 @@ public static partial class ExampleDesigns
         for (int s = 1; s < storeys; s++) d.Fill(-halfW + 1, halfW - 1, s * 6, s * 6, -halfL + 1, halfL - 1, "timber");
         d.Fill(-halfW + 1, halfW - 1, h, h, -halfL + 1, halfL - 1, "timber");
         GableRoof(d, halfW, halfL, h, timberGable ? "timber" : wall);
-        // The chimney stack, up through the roof near the back.
+        // The chimney stack, up through the roof near the back: in place of the tiles it passes through, so it rises
+        // out of the roof rather than standing on the slope.
+        for (int x = halfW - 3; x <= halfW - 2; x++)
+        for (int y = h + 1; y <= h + halfW + 2; y++)
+        for (int z = halfL - 3; z <= halfL - 2; z++)
+            d.Remove(x, y, z);
         d.Fill(halfW - 3, halfW - 2, h + 1, h + halfW + 2, halfL - 3, halfL - 2, "brick");
         d.Set(-halfW + 1, h - 1, -halfL + 1, "lamp");
         return d.Build(name);

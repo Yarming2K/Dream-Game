@@ -202,9 +202,13 @@ public sealed partial class GridView
             // axes whatever way they were placed, so their neighbors are looked for unturned.
             foreach (ModelPart jp in Joints.For(b.Def, b.Cell, b.Def.IsWheelLike ? 0 : b.Orientation, CaliberOf(b), DefAt(b.Section)))
             {
+                // (A mount that stays with the body is drawn with the chunk instead.)
+                if (jp.Node == Joints.Fixed) continue;
                 (Mesh jm, Material jmat, Transform3D jx, _) = BlockVisuals.PartOf(b.Def, jp);
                 nodes.Visual.AddChild(new MeshInstance3D { Mesh = jm, MaterialOverride = jmat, Transform = jx });
             }
+
+            if (b.Def.IsWheelLike) chunk.VisualDirty = true;
 
             ApplyNear(nodes.Visual, NearEnd(b.Section, Tier.Normal));
             _sections[b.Section].AddChild(nodes.Visual);
@@ -260,7 +264,7 @@ public sealed partial class GridView
         }
 
         chunk.Blocks.Remove(b);
-        if (!BlockVisuals.IsAnimated(b.Def)) chunk.VisualDirty = true;
+        if (!BlockVisuals.IsAnimated(b.Def) || b.Def.IsWheelLike) chunk.VisualDirty = true;
         else FarChanged(b.Section, chunk);
         TouchNeighbors(b);
         _dirty.Add(chunk);
@@ -285,7 +289,7 @@ public sealed partial class GridView
 
     /// <summary>
     /// Marks for redrawing every chunk holding a block next to this one (diagonals too): their hull
-    /// surfaces, chamfers and corner shading change when a neighbor comes or goes.
+    /// surfaces, chamfers and corner shading change when a neighbor comes or goes, and so do wing roots and canopy sills.
     /// </summary>
     private void TouchNeighbors(BlockInstance b)
     {
@@ -296,7 +300,7 @@ public sealed partial class GridView
         for (int z = -1; z <= 1; z++)
         {
             if (!cells.TryGetValue(c + new Int3(x, y, z), out BlockInstance nb) || nb == b) continue;
-            if (!_chunkOf.TryGetValue(nb, out Chunk ch) || ch.VisualDirty || !BlockModels.IsSurface(nb.Def)) continue;
+            if (!_chunkOf.TryGetValue(nb, out Chunk ch) || ch.VisualDirty || !BlockModels.IsSurface(nb.Def) && !Joints.Fits(nb.Def)) continue;
             ch.VisualDirty = true;
             _dirty.Add(ch);
         }
@@ -360,7 +364,24 @@ public sealed partial class GridView
         var surface = new List<Int3>();
         foreach (BlockInstance b in c.Blocks)
         {
-            if (!b.Alive || BlockVisuals.IsAnimated(b.Def)) continue;
+            if (!b.Alive) continue;
+            if (BlockVisuals.IsAnimated(b.Def))
+            {
+                // A wheel's mount stays with the body while the wheel springs, steers and spins.
+                if (b.Def.IsWheelLike)
+                    foreach (ModelPart jp in Joints.For(b.Def, b.Cell, 0, CaliberOf(b), DefAt(c.Section)))
+                    {
+                        if (jp.Node != Joints.Fixed) continue;
+                        (Mesh jm, Material jmat, Transform3D jx, Paint jf) = BlockVisuals.PartOf(b.Def, jp);
+                        Material mm = _livery != null && Liveries.Paints(b.Def, jf) ? Paintwork.Part(b.Def, _livery, jf == Paint.SelfDark, _waterline) : jmat;
+                        var gk = (jm, mm, Tier.Normal);
+                        if (!groups.TryGetValue(gk, out List<(Transform3D, int)> gl)) groups[gk] = gl = new List<(Transform3D, int)>();
+                        gl.Add((Conv.BlockTransform(b.Cell, 0) * jx, 0));
+                    }
+
+                continue;
+            }
+
             if (BlockModels.IsSurface(b.Def))
             {
                 surface.AddRange(b.Cells);
@@ -528,11 +549,11 @@ public sealed partial class GridView
         return g;
     }
 
-    /// <summary>What's in a cell of a section (for working out joints), or null.</summary>
-    private Func<Int3, BlockDef> DefAt(int section)
+    /// <summary>What's in a cell of a section and how it's turned (for working out joints), or nothing.</summary>
+    private Func<Int3, Placed> DefAt(int section)
     {
         Dictionary<Int3, BlockInstance> cells = Model.Sections[section].Cells;
-        return c => cells.TryGetValue(c, out BlockInstance x) && x.Alive ? x.Def : null;
+        return c => cells.TryGetValue(c, out BlockInstance x) && x.Alive ? new Placed(x.Def, x.Orientation) : default;
     }
 
     /// <summary>The material for a merged surface: glass as framed panes, plating in the paint job, or the block's own.</summary>

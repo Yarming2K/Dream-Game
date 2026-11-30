@@ -20,7 +20,10 @@ public partial class BatchedBlocks : Node3D
         public BlockDef Def;
         public int Orientation;
         public float Caliber;
-        public bool Tinted;
+        /// <summary>An overlay over it: 0 none, 1 <see cref="TintOverlay"/> (not attached), 2 <see cref="FloatOverlay"/> (only just touching).</summary>
+        public byte Tint;
+
+        public readonly bool Tinted => Tint != 0;
     }
 
     private readonly Dictionary<Int3, Entry> _entries = new();
@@ -194,6 +197,9 @@ public partial class BatchedBlocks : Node3D
 
     public Material TintOverlay;
 
+    /// <summary>The overlay over parts that only just touch the rest (they look as if they float).</summary>
+    public Material FloatOverlay;
+
     public int Count => _entries.Count;
 
     private static Int3 ChunkOf(Int3 c)
@@ -238,13 +244,13 @@ public partial class BatchedBlocks : Node3D
         return _surfaceIndex[def] = _surfaceDefs.Count - 1;
     }
 
-    /// <summary>What's in a cell, or null (for working out joints).</summary>
-    private BlockDef DefAt(Int3 c) => _owner.TryGetValue(c, out Int3 a) && _entries.TryGetValue(a, out Entry e) ? e.Def : null;
+    /// <summary>What's in a cell and how it's turned, or nothing (for working out joints).</summary>
+    private Placed DefAt(Int3 c) => _owner.TryGetValue(c, out Int3 a) && _entries.TryGetValue(a, out Entry e) ? new Placed(e.Def, e.Orientation) : default;
 
     public void Set(Int3 anchor, BlockDef def, int orientation, float caliber = 76f, bool tinted = false)
     {
         if (_entries.ContainsKey(anchor)) Remove(anchor);
-        var e = new Entry { Def = def, Orientation = orientation, Caliber = caliber, Tinted = tinted };
+        var e = new Entry { Def = def, Orientation = orientation, Caliber = caliber, Tint = (byte)(tinted ? 1 : 0) };
         _entries[anchor] = e;
         foreach (Int3 c in Footprint.Cells(def, anchor, orientation)) _owner[c] = anchor;
         Int3 key = ChunkOf(anchor);
@@ -284,10 +290,13 @@ public partial class BatchedBlocks : Node3D
         _dirty.Add(ChunkOf(anchor));
     }
 
-    public void SetTint(Int3 anchor, bool tinted)
+    public void SetTint(Int3 anchor, bool tinted) => SetTint(anchor, (byte)(tinted ? 1 : 0));
+
+    /// <summary>Puts an overlay over a block: 0 none, 1 not attached (red), 2 only just touching (yellow).</summary>
+    public void SetTint(Int3 anchor, byte tint)
     {
-        if (!_entries.TryGetValue(anchor, out Entry e) || e.Tinted == tinted) return;
-        e.Tinted = tinted;
+        if (!_entries.TryGetValue(anchor, out Entry e) || e.Tint == tint) return;
+        e.Tint = tint;
         _entries[anchor] = e;
         _dirty.Add(ChunkOf(anchor));
         if (BlockModels.IsSurface(e.Def)) TouchNeighbors(e.Def, anchor, e.Orientation);
@@ -326,7 +335,7 @@ public partial class BatchedBlocks : Node3D
         }
 
         if (!_chunks.TryGetValue(key, out HashSet<Int3> anchors) || anchors.Count == 0) return;
-        var groups = new Dictionary<(Mesh, Material, bool), List<(Transform3D xf, int o)>>();
+        var groups = new Dictionary<(Mesh, Material, byte), List<(Transform3D xf, int o)>>();
         var surface = new List<Int3>();
         foreach (Int3 a in anchors)
         {
@@ -344,7 +353,7 @@ public partial class BatchedBlocks : Node3D
                 Material mat = _dragView ? DragMaterial(dragK)
                     : _armorView ? ArmorMaterial(e.Def, false)
                     : _livery != null && Liveries.Paints(e.Def, finish) ? Paintwork.Part(e.Def, _livery, finish == Paint.SelfDark, _waterline) : own;
-                var gk = (mesh, mat, e.Tinted);
+                var gk = (mesh, mat, e.Tint);
                 if (!groups.TryGetValue(gk, out List<(Transform3D, int)> list)) groups[gk] = list = new List<(Transform3D, int)>();
                 list.Add((at * local, e.Orientation));
             }
@@ -358,7 +367,7 @@ public partial class BatchedBlocks : Node3D
             }
         }
 
-        foreach (((Mesh mesh, Material mat, bool tinted), List<(Transform3D xf, int o)> xfs) in groups)
+        foreach (((Mesh mesh, Material mat, byte tint), List<(Transform3D xf, int o)> xfs) in groups)
         {
             bool painted = mat is ShaderMaterial;
             var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = painted, Mesh = mesh, InstanceCount = xfs.Count };
@@ -369,7 +378,8 @@ public partial class BatchedBlocks : Node3D
             }
 
             var mmi = new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = mat };
-            if (tinted && TintOverlay != null) mmi.MaterialOverlay = TintOverlay;
+            Material overlay = tint == 1 ? TintOverlay : tint == 2 ? FloatOverlay : null;
+            if (overlay != null) mmi.MaterialOverlay = overlay;
             if (mat is StandardMaterial3D sm && sm.ShadingMode == BaseMaterial3D.ShadingModeEnum.Unshaded)
                 mmi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
             node.AddChild(mmi);

@@ -154,7 +154,7 @@ public partial class Builder : Node3D
     {
         Scenery.AddSkyAndSun(this, false);
         BuildFloor();
-        _batch = new BatchedBlocks { Name = "Blocks", TintOverlay = BlockVisuals.LooseOverlay };
+        _batch = new BatchedBlocks { Name = "Blocks", TintOverlay = BlockVisuals.LooseOverlay, FloatOverlay = BlockVisuals.FloatOverlay };
         AddChild(_batch);
         _boxPreview = new MeshInstance3D
         {
@@ -1196,18 +1196,24 @@ public partial class Builder : Node3D
             if (g.Brake.HasValue && _blocks.ContainsKey(g.Brake.Value)) _batch.SetCaliber(g.Brake.Value, g.Stats.CaliberMm);
         }
 
-        // Tint blocks that aren't attached.
-        var loose = new HashSet<Int3>();
+        // Tint blocks that aren't attached red, and parts that only just touch the rest (they'd look as if they
+        // float) yellow.
+        var tint = new Dictionary<Int3, byte>();
+        foreach (Int3 c in _analysis.Floating)
+            if (_cells.TryGetValue(c, out BlueprintBlock b)) tint[b.Cell] = 2;
         foreach (Int3 c in _analysis.Disconnected)
-            if (_cells.TryGetValue(c, out BlueprintBlock b)) loose.Add(b.Cell);
-        foreach (Int3 a0 in _tinted.Where(x => !loose.Contains(x)).ToList())
+            if (_cells.TryGetValue(c, out BlueprintBlock b)) tint[b.Cell] = 1;
+        foreach (Int3 a0 in _tinted.Where(x => !tint.ContainsKey(x)).ToList())
         {
-            _batch.SetTint(a0, false);
+            _batch.SetTint(a0, (byte)0);
             _tinted.Remove(a0);
         }
 
-        foreach (Int3 a1 in loose)
-            if (_tinted.Add(a1)) _batch.SetTint(a1, true);
+        foreach ((Int3 a1, byte t) in tint)
+        {
+            _tinted.Add(a1);
+            _batch.SetTint(a1, t);
+        }
 
         _comMarker.Visible = _cells.Count > 0;
         _comMarker.Position = _analysis.CenterOfMass.G();

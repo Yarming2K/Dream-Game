@@ -20,6 +20,9 @@ public static class BlockVisuals
     public static readonly Material GhostBad = Shaders.Hologram(new Color(1f, 0.32f, 0.25f));
     public static readonly StandardMaterial3D LooseOverlay = Overlay(new Color(1f, 0.15f, 0.1f, 0.45f));
 
+    /// <summary>Over parts that only just touch the rest of a design, so they look as if they float.</summary>
+    public static readonly StandardMaterial3D FloatOverlay = Overlay(new Color(1f, 0.82f, 0.15f, 0.42f));
+
     private static StandardMaterial3D Overlay(Color c) => new()
     {
         ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
@@ -373,10 +376,68 @@ public static class BlockVisuals
             Prim.Sphere => new SphereMesh { Radius = p.Size.X, Height = p.Size.X * 2f, RadialSegments = 20, Rings = 10 },
             Prim.Slab => Slab(p.Size.G(), p.Detail, p.Detail2),
             Prim.Shape => ShapeMesh((BlockShape)(int)p.Detail),
+            Prim.Fillet => FilletMesh(p.Size.X, p.Size.Y, p.Size.Z),
             _ => WedgeMesh(),
         };
         Meshes[key] = m;
         return m;
+    }
+
+    /// <summary>
+    /// A fillet: the inside corner between the +X and +Y faces of a corner line along Z filled in, its open face a
+    /// concave quarter circle (smooth shaded) from (rx, 0) round to (0, ry), <paramref name="len"/> long.
+    /// </summary>
+    private static Mesh FilletMesh(float rx, float ry, float len)
+    {
+        const int steps = 8;
+        float hz = len * 0.5f;
+        var arc = new Vector2[steps + 1];
+        var nrm = new Vector2[steps + 1];
+        for (int i = 0; i <= steps; i++)
+        {
+            float a = -Mathf.Pi * 0.5f - i * (Mathf.Pi * 0.5f) / steps;
+            arc[i] = new Vector2(rx + rx * Mathf.Cos(a), ry + ry * Mathf.Sin(a));
+            nrm[i] = new Vector2(-Mathf.Cos(a) / rx, -Mathf.Sin(a) / ry).Normalized();
+        }
+
+        var st = new SurfaceTool();
+        st.Begin(Mesh.PrimitiveType.Triangles);
+        void Tri(Vector3 p0, Vector3 n0, Vector3 p1, Vector3 n1, Vector3 p2, Vector3 n2, Vector3 outward)
+        {
+            // Clockwise when seen from outside, which is what Godot treats as the front face.
+            if ((p1 - p0).Cross(p2 - p0).Dot(outward) > 0) (p1, n1, p2, n2) = (p2, n2, p1, n1);
+            st.SetNormal(n0);
+            st.AddVertex(p0);
+            st.SetNormal(n1);
+            st.AddVertex(p1);
+            st.SetNormal(n2);
+            st.AddVertex(p2);
+        }
+
+        for (int i = 0; i < steps; i++)
+        {
+            Vector3 a0 = new(arc[i].X, arc[i].Y, -hz), a1 = new(arc[i + 1].X, arc[i + 1].Y, -hz);
+            Vector3 b0 = new(arc[i].X, arc[i].Y, hz), b1 = new(arc[i + 1].X, arc[i + 1].Y, hz);
+            Vector3 n0 = new(nrm[i].X, nrm[i].Y, 0), n1 = new(nrm[i + 1].X, nrm[i + 1].Y, 0);
+            Vector3 mid = (n0 + n1).Normalized();
+            Tri(a0, n0, a1, n1, b1, n1, mid);
+            Tri(a0, n0, b1, n1, b0, n0, mid);
+
+            // The two ends: a fan from the corner line.
+            foreach (float z in new[] { -hz, hz })
+            {
+                Vector3 n = new(0, 0, Mathf.Sign(z));
+                Tri(new Vector3(0, 0, z), n, new Vector3(arc[i].X, arc[i].Y, z), n, new Vector3(arc[i + 1].X, arc[i + 1].Y, z), n, n);
+            }
+        }
+
+        // The two faces against the panel and the wall (out of sight, but they close it for shadows).
+        Vector3 c0 = new(0, 0, -hz), c1 = new(0, 0, hz);
+        Tri(c0, Vector3.Down, new Vector3(rx, 0, -hz), Vector3.Down, new Vector3(rx, 0, hz), Vector3.Down, Vector3.Down);
+        Tri(c0, Vector3.Down, new Vector3(rx, 0, hz), Vector3.Down, c1, Vector3.Down, Vector3.Down);
+        Tri(c0, Vector3.Left, new Vector3(0, ry, -hz), Vector3.Left, new Vector3(0, ry, hz), Vector3.Left, Vector3.Left);
+        Tri(c0, Vector3.Left, new Vector3(0, ry, hz), Vector3.Left, c1, Vector3.Left, Vector3.Left);
+        return st.Commit();
     }
 
     // Every part goes through the weathering shader except glass and lights.

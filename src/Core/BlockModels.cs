@@ -31,6 +31,13 @@ public enum Prim
 
     /// <summary>One of the block shapes from <see cref="Shapes"/> filling the cell: Detail is the <see cref="BlockShape"/> (as a number).</summary>
     Shape,
+
+    /// <summary>
+    /// A curved fillet filling the inside corner between two faces at right angles (a wing root): its corner line
+    /// along Z through the origin, one leg Size.X along +X, the other Size.Y up +Y, its face curving concave between
+    /// them; Size.Z long.
+    /// </summary>
+    Fillet,
 }
 
 /// <summary>What a part is painted with: the block's own color, or one of a few shared finishes.</summary>
@@ -120,6 +127,7 @@ public struct ModelPart
         Prim.Sphere => $"sphere:{Size.X:0.###}",
         Prim.Slab => $"slab:{Size.X:0.###}:{Size.Y:0.###}:{Size.Z:0.###}:{Detail:0.##}:{Detail2:0.##}",
         Prim.Shape => $"shape:{(int)Detail}",
+        Prim.Fillet => $"fillet:{Size.X:0.###}:{Size.Y:0.###}:{Size.Z:0.###}",
         _ => "wedge",
     };
 }

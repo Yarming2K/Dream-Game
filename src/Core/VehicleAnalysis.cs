@@ -150,6 +150,13 @@ public sealed class VehicleAnalysis
 
     public bool HasCommander;
     public HashSet<Int3> Disconnected = new();
+
+    /// <summary>
+    /// Cells of blocks that are attached but touch the rest by so little, as drawn, that they look as if they float
+    /// (a part on a corner carved away, a panel lying a cell off the body): see <see cref="Fit.Floating"/>.
+    /// </summary>
+    public HashSet<Int3> Floating = new();
+
     public List<DesignWarning> Warnings = new();
 
     public Int3 Min;
@@ -270,6 +277,7 @@ public sealed class VehicleAnalysis
         a.FindMissiles();
         a.FindJets();
         a.FindDisconnected();
+        a.Floating = Fit.Floating(a.Cells, a.Joined, a.Disconnected);
         a.Kit = Fittings.Count(a.Anchors.Where(c => !a.Disconnected.Contains(c)).Select(c => a.Defs[c]));
         a.ComputeMass();
         a.ComputeMobility();
@@ -1384,10 +1392,21 @@ public sealed class VehicleAnalysis
         int loose = Disconnected.Count;
         if (loose > 0)
             Warnings.Add(new DesignWarning(Severity.Warning, $"{loose} block(s) aren't attached to the vehicle (shown in red) and will fall off."));
+        FloatingWarning();
         foreach (GunInfo g in Guns.Where(g => g.Valid && !g.BreechDef.Breech.Beam && g.ApRounds + g.HeRounds + g.FlakRounds == 0))
             Warnings.Add(new DesignWarning(Severity.Warning, g.BreechDef.Breech.AntiAir
                 ? $"The {g.Label} gun has no flak. It fires nothing else: put a Flak Rack or Flak Magazine touching the breech, or connect one with Ammo Feeds."
                 : $"The {g.Label} gun has no ammo. Put a rack touching the breech, or connect racks to it with Ammo Feeds."));
+    }
+
+    /// <summary>Parts that are held on but only just touch the rest, so they look as if they float.</summary>
+    private void FloatingWarning()
+    {
+        int parts = Floating.Select(c => Cells[c].Cell).Distinct().Count();
+        if (parts == 0) return;
+        Warnings.Add(new DesignWarning(Severity.Info, parts == 1
+            ? "1 part only just touches the rest (outlined in yellow): it's held on, but it will look as if it's floating. Move it until it sits against a flat face, or flatten the carve under it."
+            : $"{parts} parts only just touch the rest (outlined in yellow): they're held on, but they will look as if they're floating. Move them until they sit against a flat face, or flatten the carve under them."));
     }
 
     /// <summary>Railguns and lasers need electricity made aboard, and room to store a shot.</summary>
@@ -1492,6 +1511,7 @@ public sealed class VehicleAnalysis
         if (Disconnected.Count > 0)
             Warnings.Add(new DesignWarning(Severity.Warning,
                 $"{Disconnected.Count} block(s) aren't attached to the vehicle (shown in red) and will fall off."));
+        FloatingWarning();
 
         if (Mode == MobilityMode.Ground && Wheels.Count > 0 && TipAngleDeg < 30f)
             Warnings.Add(new DesignWarning(Severity.Warning,
