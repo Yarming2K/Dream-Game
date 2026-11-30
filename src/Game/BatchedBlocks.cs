@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using DreamGame.Core;
 using Godot;
@@ -50,6 +51,105 @@ public partial class BatchedBlocks : Node3D
             _armorView = value;
             foreach (Int3 key in _chunks.Keys) _dirty.Add(key);
         }
+    }
+
+    private bool _dragView;
+    private Dictionary<Int3, (float Front, float Back)> _dragFaces = new();
+
+    /// <summary>
+    /// Flight view: every face that meets the air head on or leaves it behind colored by the drag it makes (see
+    /// <see cref="VehicleAnalysis.DragFaces"/>), everything else plain grey, so a designer sees where the drag is.
+    /// </summary>
+    public bool DragView
+    {
+        get => _dragView;
+        set
+        {
+            if (value == _dragView) return;
+            _dragView = value;
+            foreach (Int3 key in _chunks.Keys) _dirty.Add(key);
+        }
+    }
+
+    /// <summary>The faces that meet the air, from the design's analysis; while the flight view is on, redraws what changed.</summary>
+    public void SetDragFaces(Dictionary<Int3, (float Front, float Back)> faces)
+    {
+        Dictionary<Int3, (float Front, float Back)> old = _dragFaces;
+        _dragFaces = new Dictionary<Int3, (float Front, float Back)>(faces);
+        if (!_dragView) return;
+        void Touch(Int3 c)
+        {
+            if (_owner.TryGetValue(c, out Int3 a)) _dirty.Add(ChunkOf(a));
+        }
+
+        foreach ((Int3 c, var v) in _dragFaces)
+            if (!old.TryGetValue(c, out var was) || was != v) Touch(c);
+        foreach (Int3 c in old.Keys)
+            if (!_dragFaces.ContainsKey(c)) Touch(c);
+    }
+
+    /// <summary>Plain grey for the flight view's faces that make no drag of their own.</summary>
+    public static readonly Color DragPlain = new(0.36f, 0.39f, 0.43f);
+
+    /// <summary>
+    /// The flight view's color for a face's drag against a flat face (the legend uses the same): green when it's
+    /// streamlined (a radar nose, a seeker), through yellow for rounded and orange for sloped, to red for flat.
+    /// </summary>
+    public static Color DragColor(float k)
+    {
+        (float at, Color c)[] stops =
+        {
+            (0.2f, new Color(0.15f, 0.8f, 0.35f)), (0.45f, new Color(0.95f, 0.82f, 0.18f)),
+            (0.7f, new Color(1f, 0.5f, 0.12f)), (1f, new Color(0.95f, 0.16f, 0.12f)),
+        };
+        if (k <= stops[0].at) return stops[0].c;
+        for (int i = 1; i < stops.Length; i++)
+            if (k <= stops[i].at) return stops[i - 1].c.Lerp(stops[i].c, (k - stops[i - 1].at) / (stops[i].at - stops[i - 1].at));
+        return stops[^1].c;
+    }
+
+    private static readonly Dictionary<int, StandardMaterial3D> DragMats = new();
+
+    /// <summary>A part's flight-view material: its drag color (in twentieths), or plain grey (k below 0).</summary>
+    private static StandardMaterial3D DragMaterial(float k)
+    {
+        int key = k < 0 ? -1 : (int)MathF.Round(k * 20f);
+        if (DragMats.TryGetValue(key, out StandardMaterial3D m)) return m;
+        m = new StandardMaterial3D { AlbedoColor = key < 0 ? DragPlain : DragColor(key / 20f), Roughness = 0.7f, Metallic = 0f, CullMode = BaseMaterial3D.CullModeEnum.Disabled };
+        DragMats[key] = m;
+        return m;
+    }
+
+    private static StandardMaterial3D _dragHull;
+
+    /// <summary>The flight view's hull material: the colors are in the mesh, one per corner (see <see cref="DragTint"/>).</summary>
+    private static StandardMaterial3D DragHullMaterial() => _dragHull ??= new StandardMaterial3D
+    {
+        AlbedoColor = Colors.White, VertexColorUseAsAlbedo = true, Roughness = 0.75f, Metallic = 0f,
+    };
+
+    /// <summary>A part's drag in the flight view: the most any cell it fills makes at the front or back, or -1.</summary>
+    private float DragOfBlock(Int3 anchor, in Entry e)
+    {
+        float k = -1;
+        foreach (Int3 c in Footprint.Cells(e.Def, anchor, e.Orientation))
+            if (_dragFaces.TryGetValue(c, out var f)) k = MathF.Max(k, MathF.Max(f.Front, f.Back));
+        return k;
+    }
+
+    /// <summary>
+    /// The flight view's color at a corner of the hull surface: a face turned forward at the front of its column,
+    /// or back at the back of it, takes its drag color (blending in as the surface turns to face that way); the
+    /// rest stays grey.
+    /// </summary>
+    private Color DragTint(System.Numerics.Vector3 p, System.Numerics.Vector3 n)
+    {
+        float cs = Conv.CS;
+        var cell = new Int3((int)MathF.Round((p.X - n.X * 0.06f) / cs), (int)MathF.Round((p.Y - n.Y * 0.06f) / cs), (int)MathF.Round((p.Z - n.Z * 0.06f) / cs));
+        if (!_dragFaces.TryGetValue(cell, out var f)) return DragPlain;
+        if (n.Z < -0.1f && f.Front >= 0) return DragPlain.Lerp(DragColor(f.Front), Mathf.SmoothStep(0.1f, 0.5f, -n.Z));
+        if (n.Z > 0.1f && f.Back >= 0) return DragPlain.Lerp(DragColor(f.Back), Mathf.SmoothStep(0.1f, 0.5f, n.Z));
+        return DragPlain;
     }
 
     /// <summary>The armor view's color for a thickness (the legend uses the same).</summary>
@@ -238,9 +338,11 @@ public partial class BatchedBlocks : Node3D
             }
 
             Transform3D at = Conv.BlockTransform(a, e.Orientation);
+            float dragK = _dragView ? DragOfBlock(a, e) : -1;
             void AddPart(Mesh mesh, Material own, Transform3D local, Paint finish)
             {
-                Material mat = _armorView ? ArmorMaterial(e.Def, false)
+                Material mat = _dragView ? DragMaterial(dragK)
+                    : _armorView ? ArmorMaterial(e.Def, false)
                     : _livery != null && Liveries.Paints(e.Def, finish) ? Paintwork.Part(e.Def, _livery, finish == Paint.SelfDark, _waterline) : own;
                 var gk = (mesh, mat, e.Tinted);
                 if (!groups.TryGetValue(gk, out List<(Transform3D, int)> list)) groups[gk] = list = new List<(Transform3D, int)>();
@@ -278,10 +380,11 @@ public partial class BatchedBlocks : Node3D
         {
             if (s.Indices.Count == 0) continue;
             BlockDef def = _surfaceDefs[mat];
-            Material m = _armorView ? ArmorMaterial(def, true)
+            Material m = _dragView ? DragHullMaterial()
+                : _armorView ? ArmorMaterial(def, true)
                 : def.Glass ? Paintwork.Glass(def, _livery, plating: true)
                 : _livery != null && !def.Unpainted ? Paintwork.Plating(def, _livery, _waterline) : BlockVisuals.SurfaceMaterial(def);
-            var hull = new MeshInstance3D { Mesh = BlockVisuals.HullMesh(s), MaterialOverride = m };
+            var hull = new MeshInstance3D { Mesh = _dragView ? BlockVisuals.HullMesh(s, DragTint) : BlockVisuals.HullMesh(s), MaterialOverride = m };
             node.AddChild(hull);
         }
     }

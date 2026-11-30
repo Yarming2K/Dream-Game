@@ -158,6 +158,54 @@ public struct AirStats
 
     /// <summary>How much less drag its body has than a box of the same outline (0 for a brick, 0.4 for a well-shaped one).</summary>
     public float Streamlining;
+
+    /// <summary>Where the horizontal surfaces lift on average (meters, design frame).</summary>
+    public Vector3 LiftCenter;
+
+    /// <summary>Where the forward engines and propellers push on average (meters), and which way (unit; zero with none).</summary>
+    public Vector3 ThrustPoint, ThrustDir;
+
+    /// <summary>How it stands on its wheels for take-off.</summary>
+    public GearLayout Gear;
+
+    /// <summary>
+    /// The speed (m/s) it lifts off at: its stall speed, or later if the elevators can't raise the nose wheel by then
+    /// (or, on a tail wheel, if the angle it sits at gives too little lift). Infinity if it never can.
+    /// </summary>
+    public float LiftOffSpeedMs;
+
+    /// <summary>On a nose wheel: the speed (m/s) at which the elevators can lift the nose off the ground.</summary>
+    public float NoseUpSpeedMs;
+
+    /// <summary>On a tail wheel: the angle it sits at on the ground, nose up (degrees).</summary>
+    public float SitAngleDeg;
+
+    /// <summary>Its take-off run (m) to its lift-off speed, on full power; infinity if it can't get up to it.</summary>
+    public float TakeoffRunM;
+}
+
+/// <summary>How an aircraft stands on its wheels.</summary>
+public enum GearLayout
+{
+    /// <summary>No wheels, or no steering wheel to tell.</summary>
+    None,
+
+    /// <summary>A steering wheel ahead of the center of mass: it sits level and the elevators lift the nose to take off.</summary>
+    NoseWheel,
+
+    /// <summary>A steering wheel behind: it sits nose up on its tail wheel and flies off at that angle.</summary>
+    TailWheel,
+}
+
+/// <summary>One kind of face that meets the air at the front or back of the body, and its share of the body's drag.</summary>
+public sealed class DragSource
+{
+    public string Label;
+    public bool Front;
+
+    /// <summary>Share of the body's drag (0 to 1), and its faces' drag against a flat face (1).</summary>
+    public float Share, Factor;
+    public int Faces;
 }
 
 /// <summary>Flying: lift and drag of wing panels, propellers and rotors, gas cells, bombs and missiles.</summary>
@@ -253,6 +301,38 @@ public static class Aero
     /// </summary>
     /// <summary>A takeoff run longer than this (meters) earns a design a warning.</summary>
     public const float LongTakeoffRunM = 600f;
+
+    /// <summary>
+    /// The flight controls' pitch authority at any speed, as a share of the pitch inertia (N·m per kg·m²) with the
+    /// throttle open: VehicleAir's floor of 0.05 plus 0.15 of slipstream at full throttle.
+    /// </summary>
+    public const float LowSpeedPitchAssist = 0.2f;
+
+    /// <summary>How far a landing gear leg stretches out before its wheel leaves the ground (m).</summary>
+    public const float GearTravelM = 0.3f;
+
+    /// <summary>Rolling resistance of landing gear on a runway, as a share of the weight on the wheels.</summary>
+    public const float GroundRolling = 0.02f;
+
+    /// <summary>
+    /// How far a plane runs on full power to reach <paramref name="liftOffMs"/>: its push at each speed, less its drag
+    /// (body and wings, sitting level) and the wheels' rolling resistance, stepped up a metre a second at a time.
+    /// Infinity if it stops gaining speed first.
+    /// </summary>
+    public static float GroundRunM(Func<float, float> thrustAt, float massKg, float bodyDragArea, float wingArea, float liftOffMs)
+    {
+        if (float.IsInfinity(liftOffMs) || massKg <= 0) return float.PositiveInfinity;
+        float run = 0;
+        for (float v = 0.5f; v < liftOffMs; v += 1f)
+        {
+            float q = 0.5f * AirDensity * v * v;
+            float accel = (thrustAt(v) - q * (bodyDragArea + wingArea * DragCoefficient(0f, 0f))) / massKg - GroundRolling * GunMath.Gravity;
+            if (accel < 0.05f) return float.PositiveInfinity;
+            run += v / accel;
+        }
+
+        return run;
+    }
 
     /// <summary>
     /// Roughly how far a plane runs along the ground before it lifts off: speeding up from a standstill to its

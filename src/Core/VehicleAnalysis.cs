@@ -193,6 +193,16 @@ public sealed class VehicleAnalysis
     public int GasCells;
     public AirStats Air;
 
+    /// <summary>
+    /// The body's faces that meet the air: for the cell at the front of each column of cells along the length, the
+    /// drag its front face makes against a flat face (1); the same for the cell at the back and its back face; -1
+    /// where a cell isn't at that end. What the builder's flight view colors.
+    /// </summary>
+    public Dictionary<Int3, (float Front, float Back)> DragFaces = new();
+
+    /// <summary>The body's drag, by what makes it (biggest share first).</summary>
+    public List<DragSource> DragSources = new();
+
     /// <summary>How far off enemies spot it, as a share of the usual range (1; less for a stealthy aircraft, see <see cref="Stealth"/>).</summary>
     public float Signature = 1f;
 
@@ -1074,8 +1084,33 @@ public sealed class VehicleAnalysis
 
         float FaceDrag(Int3 c, Int3 dir) => Aero.FaceDrag(Defs[c], Shapes.CoversFace(Defs[c].Shape, Cells[c].O, dir));
         float shaped = 0;
+        var sources = new Dictionary<(string, bool), DragSource>();
+        void Count(Int3 c, bool front, float k)
+        {
+            DragFaces[c] = DragFaces.TryGetValue(c, out var was) ? (front ? (k, was.Back) : (was.Front, k)) : (front ? (k, -1f) : (-1f, k));
+            BlockDef d = Defs[c];
+            string name = BlockCatalog.TryGet(d.BaseId ?? d.Id, out BlockDef b) ? b.Name : d.Name;
+            if (!sources.TryGetValue((name, front), out DragSource src)) sources[(name, front)] = src = new DragSource { Label = name, Front = front };
+            src.Share += (front ? Aero.NoseShare : Aero.TailShare) * k;
+            src.Factor += k;
+            src.Faces++;
+        }
+
         foreach ((Int3 front, Int3 back) in columns.Values)
-            shaped += Aero.NoseShare * FaceDrag(front, new Int3(0, 0, -1)) + Aero.TailShare * FaceDrag(back, new Int3(0, 0, 1));
+        {
+            float f = FaceDrag(front, new Int3(0, 0, -1)), b = FaceDrag(back, new Int3(0, 0, 1));
+            shaped += Aero.NoseShare * f + Aero.TailShare * b;
+            Count(front, true, f);
+            Count(back, false, b);
+        }
+
+        foreach (DragSource src in sources.Values)
+        {
+            src.Share = shaped > 0 ? src.Share / shaped : 0;
+            src.Factor /= src.Faces;
+        }
+
+        DragSources = sources.Values.OrderByDescending(x => x.Share).ToList();
         // (A big design's frontal area grows with its cross-section, as it should.)
         float bodyDrag = shaped * Aero.BodyDragPerCell;
         air.Streamlining = columns.Count > 0 ? 1f - shaped / columns.Count : 0;
@@ -1095,6 +1130,7 @@ public sealed class VehicleAnalysis
             case MobilityMode.Plane:
                 air.TopSpeedMs = Aero.TopSpeed(ThrustAt, MassKg, air.WingAreaM2, bodyDrag);
                 air.CanFly = air.TopSpeedMs > air.StallSpeedMs * 1.05f;
+                TakeoffFigures(ref air, ThrustAt, bodyDrag, elevator, flat, fwdJetList, pushers);
                 break;
             case MobilityMode.Helicopter:
             case MobilityMode.Hover:
@@ -1138,6 +1174,87 @@ public sealed class VehicleAnalysis
         return hits;
     }
 
+    /// <summary>
+    /// Where it lifts and pushes, how it stands on its wheels, and when it can leave the ground. On a nose wheel the
+    /// elevators must lift the nose on the main wheels: they turn it nose up with the dynamic pressure, against its
+    /// weight ahead of the main wheels and the push of engines set above the center of mass (which turns the nose
+    /// down). On a tail wheel it sits nose up and flies off at that angle once the wings lift its weight there.
+    /// </summary>
+    private void TakeoffFigures(ref AirStats air, Func<float, float> thrustAt, float bodyDrag, float elevator, List<SurfaceInfo> flat,
+        List<ThrusterInfo> jets, List<ThrusterInfo> props)
+    {
+        float cs = Blueprint.CellSize;
+        float area = flat.Sum(s => s.Area);
+        air.LiftCenter = area > 0 ? flat.Aggregate(Vector3.Zero, (acc, s) => acc + new Vector3(s.Cell.X, s.Cell.Y, s.Cell.Z) * cs * s.Area) / area : CenterOfMass;
+
+        // The push: each forward engine where its flame leaves (a built jet's nozzle) or each propeller, by its share.
+        var pushes = jets.Select(t => (at: t.Built ? t.FlameCell : t.Cell, dir: t.Direction, n: t.Jet.Thrust(1f, 0f, true)))
+            .Concat(props.Select(t => (at: t.Cell, dir: t.Direction, n: 1f))).ToList();
+        float total = pushes.Sum(p => p.n);
+        if (total > 0)
+        {
+            air.ThrustPoint = pushes.Aggregate(Vector3.Zero, (acc, p) => acc + new Vector3(p.at.X, p.at.Y, p.at.Z) * cs * p.n) / total;
+            Vector3 dir = pushes.Aggregate(Vector3.Zero, (acc, p) => acc + new Vector3(p.dir.X, p.dir.Y, p.dir.Z) * p.n);
+            air.ThrustDir = dir.LengthSquared() > 1e-6f ? Vector3.Normalize(dir) : Vector3.Zero;
+        }
+
+        float weight = MassKg * GunMath.Gravity;
+        float WheelBottom(WheelInfo w) => w.Cell.Y * cs - w.RadiusM;
+        var steer = Wheels.Where(w => w.Kind == BlockKind.SteerWheel).ToList();
+        var mains = Wheels.Where(w => w.Kind != BlockKind.SteerWheel).ToList();
+        air.LiftOffSpeedMs = air.StallSpeedMs;
+        if (steer.Count > 0 && mains.Count > 0)
+        {
+            float steerZ = (float)steer.Average(w => w.Cell.Z) * cs, mainZ = (float)mains.Average(w => w.Cell.Z) * cs;
+            if (steerZ < CenterOfMass.Z && mainZ > CenterOfMass.Z)
+            {
+                air.Gear = GearLayout.NoseWheel;
+                // Turning nose up about the main wheels: the elevators (and any swivelling nozzles) against the weight
+                // ahead of them, and the engines' push if they sit above the center of mass.
+                float held = weight * (mainZ - CenterOfMass.Z);
+                float thrustArm = total > 0 ? air.ThrustPoint.Y - CenterOfMass.Y : 0;
+                // The flight controls' own push at low speed (VehicleAir: a share of the pitch inertia, more with the
+                // throttle open, as the slipstream over the tail would give).
+                float inertia = 0;
+                foreach (Int3 an in Anchors)
+                {
+                    float dy = an.Y * cs - CenterOfMass.Y, dz = an.Z * cs - CenterOfMass.Z;
+                    inertia += Defs[an].MassKg * (dy * dy + dz * dz);
+                }
+
+                float assist = MathF.Max(inertia, MassKg * 0.5f) * Aero.LowSpeedPitchAssist;
+                // Before the nose wheel leaves the ground its leg stretches out, tipping the wings up a few degrees: they
+                // lift there, turning the nose up if they lift ahead of the main wheels (a delta) or down if behind.
+                float tip = MathF.Atan2(Aero.GearTravelM, MathF.Max(mainZ - steerZ, 0.5f));
+                float liftArm = mainZ - air.LiftCenter.Z, tipLift = air.WingAreaM2 * Aero.LiftCoefficient(tip);
+                air.NoseUpSpeedMs = float.PositiveInfinity;
+                for (float v = 1f; v <= 400f; v += 1f)
+                {
+                    float q = 0.5f * Aero.AirDensity * v * v;
+                    if (q * (elevator + tipLift * liftArm) + air.VectorPitchNm + assist >= held + thrustAt(v) * thrustArm)
+                    {
+                        air.NoseUpSpeedMs = v;
+                        break;
+                    }
+                }
+
+                air.LiftOffSpeedMs = MathF.Max(air.StallSpeedMs, air.NoseUpSpeedMs);
+            }
+            else if (steerZ > CenterOfMass.Z && mainZ < CenterOfMass.Z)
+            {
+                air.Gear = GearLayout.TailWheel;
+                float rise = steer.Average(WheelBottom) - mains.Average(WheelBottom);
+                float sit = MathF.Atan2(rise, steerZ - mainZ);
+                air.SitAngleDeg = sit * 180f / MathF.PI;
+                float cl = MathF.Min(Aero.LiftCoefficient(sit), Aero.MaxLift);
+                float fly = cl > 0.01f && air.WingAreaM2 > 0 ? MathF.Sqrt(2f * weight / (Aero.AirDensity * air.WingAreaM2 * cl)) : float.PositiveInfinity;
+                air.LiftOffSpeedMs = MathF.Max(air.StallSpeedMs, fly);
+            }
+        }
+
+        air.TakeoffRunM = Aero.GroundRunM(thrustAt, MassKg, bodyDrag, air.WingAreaM2, air.LiftOffSpeedMs);
+    }
+
     private void AirWarnings()
     {
         AirStats a = Air;
@@ -1148,10 +1265,26 @@ public sealed class VehicleAnalysis
                 if (!a.CanFly)
                     Warnings.Add(new DesignWarning(Severity.Error,
                         $"It can't stay up: it needs {a.StallSpeedMs * 3.6f:0} km/h to fly but only reaches {a.TopSpeedMs * 3.6f:0} km/h. Add wing panels, more engine or propellers, or lose weight."));
-                else if (a.StallSpeedMs > 50f && Aero.TakeoffRunM(a.StallSpeedMs, a.StaticThrustN, MassKg) is float run && run > Aero.LongTakeoffRunM)
+                else if (a.Gear == GearLayout.NoseWheel && a.LiftOffSpeedMs > a.StallSpeedMs * 1.1f &&
+                         (float.IsInfinity(a.TakeoffRunM) || a.TakeoffRunM > Aero.LongTakeoffRunM))
+                    Warnings.Add(new DesignWarning(Severity.Warning,
+                        (float.IsInfinity(a.NoseUpSpeedMs)
+                            ? "The elevators can't lift the nose wheel off the ground at any speed it reaches"
+                            : $"The elevators can't lift the nose wheel until about {a.NoseUpSpeedMs * 3.6f:0} km/h (it could fly at {a.StallSpeedMs * 3.6f:0})") +
+                        (float.IsInfinity(a.TakeoffRunM) ? ", so it never takes off." : $", so it needs a run of about {a.TakeoffRunM:0} m.") +
+                        " Move the main wheels closer behind the center of mass" +
+                        (a.ThrustPoint.Y - CenterOfMass.Y > 0.3f ? ", bring the engines down level with it (pushing from above, they hold the nose down)" : "") +
+                        ", or add elevators. The flight view (L) shows where they all are."));
+                else if (a.Gear == GearLayout.TailWheel && a.LiftOffSpeedMs > a.StallSpeedMs * 1.1f &&
+                         (float.IsInfinity(a.TakeoffRunM) || a.TakeoffRunM > Aero.LongTakeoffRunM))
+                    Warnings.Add(new DesignWarning(Severity.Warning,
+                        $"It sits only {a.SitAngleDeg:0.0}° nose up on its tail wheel, too level for the wings to lift it off" +
+                        (float.IsInfinity(a.TakeoffRunM) ? "." : $" before about {a.LiftOffSpeedMs * 3.6f:0} km/h ({a.TakeoffRunM:0} m of runway).") +
+                        " Raise the tail wheel or lower the main wheels so it sits more nose up, or use a nose wheel."));
+                else if (a.StallSpeedMs > 50f && (float.IsInfinity(a.TakeoffRunM) || a.TakeoffRunM > Aero.LongTakeoffRunM))
                     Warnings.Add(new DesignWarning(Severity.Warning,
                         $"Heavy for its wings: it needs {a.StallSpeedMs * 3.6f:0} km/h to lift off" +
-                        (float.IsInfinity(run) ? ", and it can't get up to that on the ground." : $", a run of about {run:0} m.") +
+                        (float.IsInfinity(a.TakeoffRunM) ? ", and it can't get up to that on the ground." : $", a run of about {a.TakeoffRunM:0} m.") +
                         " Add wing panels, more push, or lose weight."));
                 if (Wheels.Count == 0)
                     Warnings.Add(new DesignWarning(Severity.Warning,

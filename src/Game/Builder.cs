@@ -177,6 +177,8 @@ public partial class Builder : Node3D
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
         };
         AddChild(_comMarker);
+        _flightMarks = new Node3D { Name = "FlightMarks", Visible = false };
+        AddChild(_flightMarks);
 
         // Ships: where the sea will come up to, so you can see what's under water.
         _waterline = new MeshInstance3D
@@ -867,6 +869,9 @@ public partial class Builder : Node3D
             case Key.O:
                 SetArmorView(!_batch.ArmorView);
                 break;
+            case Key.L:
+                SetFlightView(!_batch.DragView);
+                break;
             case Key.M:
                 SetMirror(!_mirror);
                 Sfx.Play2D(this, SoundId.Tick, -6f);
@@ -1146,6 +1151,8 @@ public partial class Builder : Node3D
 
         _comMarker.Visible = _cells.Count > 0;
         _comMarker.Position = _analysis.CenterOfMass.G();
+        _batch.SetDragFaces(_analysis.DragFaces);
+        UpdateFlightMarks(_analysis);
         ApplyPaint();
         UpdateWaterline(_analysis);
         RebuildDashboard(_analysis);
@@ -1169,6 +1176,7 @@ public partial class Builder : Node3D
 
     private void SetArmorView(bool on)
     {
+        if (on && _batch.DragView) SetFlightView(false);
         _batch.ArmorView = on;
         _armorButton?.SetPressedNoSignal(on);
         if (_armorLegend != null) _armorLegend.Visible = on;
@@ -1597,6 +1605,10 @@ public partial class Builder : Node3D
         _armorButton = Ui.Button("ARMOR · O", () => SetArmorView(!_batch.ArmorView), "Armor view (O): color every block by how thick its armor is", "Pill");
         _armorButton.ToggleMode = true;
         tools.AddChild(_armorButton);
+        _flightButton = Ui.Button("FLIGHT · L", () => SetFlightView(!_batch.DragView),
+            "Flight view (L): faces colored by their drag; weight, lift, thrust and wheels marked; what they mean in the panel", "Pill");
+        _flightButton.ToggleMode = true;
+        tools.AddChild(_flightButton);
         tools.AddChild(Ui.Button("SHAPE · V", () => CycleShape(1), "Next shape for armor and glazing (V, Shift+V goes back)", "Pill"));
         tools.AddChild(Ui.Button("TURN · R T G", () => Rotate(Orientations.RotateAroundY(_orientation, 1)), "Turn the part (R round the up axis, T the side, G the front)", "Pill"));
         tools.AddChild(Ui.Button("FOCUS · F", FocusCamera, "Bring the camera back to the design (F)", "Pill"));
@@ -1615,6 +1627,13 @@ public partial class Builder : Node3D
         _armorLegend.GrowHorizontal = Control.GrowDirection.Both;
         _armorLegend.GrowVertical = Control.GrowDirection.Begin;
         _armorLegend.OffsetBottom = -96;
+
+        _flightLegend = BuildFlightLegend();
+        root.AddChild(_flightLegend);
+        _flightLegend.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterBottom);
+        _flightLegend.GrowHorizontal = Control.GrowDirection.Both;
+        _flightLegend.GrowVertical = Control.GrowDirection.Begin;
+        _flightLegend.OffsetBottom = -96;
 
         _toast = Ui.Card("Toast");
         _toast.Visible = false;
@@ -1661,6 +1680,7 @@ public partial class Builder : Node3D
         "[cell]Middle click[/cell][cell]copy the block under the cursor[/cell]" +
         "[cell]R / T / G[/cell][cell]rotate around the up / side / front axis (Shift turns the other way)[/cell]" +
         "[cell]O[/cell][cell]armor view: every block colored by its armor thickness, to find weak spots[/cell]" +
+        "[cell]L[/cell][cell]flight view: faces colored by their drag; weight, lift, thrust and wheels marked, and what they mean[/cell]" +
         "[cell]Ctrl+C / Ctrl+V[/cell][cell]copy: drag out a box round part of the design; paste: click to place it. While pasting, R T G turn it, H flips it, Esc or right click stops. Save part keeps it for later.[/cell]" +
         "[cell]V[/cell][cell]next shape, for armor and glazing: slope, shallow slope (two blocks), outer and inner corners, rounded edge, half block, plate, octagon (Shift goes back)[/cell]" +
         "[cell]M[/cell][cell]mirror mode: build both sides at once[/cell]" +
@@ -2118,6 +2138,7 @@ public partial class Builder : Node3D
         _dash.AddChild(grid);
 
         if (a.IsNaval) HullSection(a);
+        if (_batch.DragView && a.Mode == MobilityMode.Plane) FlightViewSection(a);
         if (a.IsAir) AirSection(a);
         if (a.Missiles.Count > 0) MissileSection(a);
         if (a.BuiltJets.Count > 0) JetSection(a);

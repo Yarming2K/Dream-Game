@@ -462,7 +462,13 @@ public static class BlockVisuals
     public static ShaderMaterial SurfaceMaterial(BlockDef def) => Paintwork.PlainPlating(def);
 
     /// <summary>Turns a merged hull surface into a mesh (the core winds triangles the other way round from Godot).</summary>
-    public static ArrayMesh HullMesh(HullMesher.Surface s)
+    public static ArrayMesh HullMesh(HullMesher.Surface s) => HullMesh(s, null);
+
+    /// <summary>
+    /// The same, with each corner's color from <paramref name="tint"/> (given its position and normal, design frame,
+    /// meters) times its shading: for views that color the surface by something other than paint (the flight view).
+    /// </summary>
+    public static ArrayMesh HullMesh(HullMesher.Surface s, Func<System.Numerics.Vector3, System.Numerics.Vector3, Color> tint)
     {
         int n = s.Positions.Count;
         var verts = new Vector3[n];
@@ -474,7 +480,7 @@ public static class BlockVisuals
             verts[i] = s.Positions[i].G();
             normals[i] = s.Normals[i].G();
             float k = s.Shade[i];
-            colors[i] = new Color(k, k, k, 1f - s.Edge[i]);
+            colors[i] = tint == null ? new Color(k, k, k, 1f - s.Edge[i]) : tint(s.Positions[i], s.Normals[i]) * new Color(k, k, k, 1f);
             // Carved curves are drawn as cast steel (see Paintwork).
             uv2[i] = new Vector2(i < s.Curved.Count ? s.Curved[i] : 0f, 0f);
         }
