@@ -702,10 +702,12 @@ public static partial class ExampleDesigns
         d.Set(0, 5, 1, "hinge");
         for (int z = 1; z >= -2; z--) d.Set(0, 6, z, "frame");
 
-        // Tailgate: a hinge on a stub behind the back wall, and a gate standing on it that drops back into a ramp.
+        // Tailgate: a hinge standing on its base on a stub out from the back wall (fixed by its side, it showed a gap:
+        // the hinge's base is narrower than its cell), and a gate standing on it that drops back level with the bed.
         d.Set(0, 0, 4, "armor_light");
-        d.Set(0, 0, 5, "hinge");
-        d.Fill(-1, 1, 1, 2, 5, 5, "armor_light");
+        d.Set(0, 0, 5, "armor_light");
+        d.Set(0, 1, 5, "hinge");
+        d.Fill(-1, 1, 2, 3, 5, 5, "armor_light");
         return d.Build("Mule (crane truck)", "olive");
     }
 

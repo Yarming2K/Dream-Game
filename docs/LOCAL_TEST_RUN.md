@@ -33,7 +33,8 @@ Read `CLAUDE.md` first (it explains how the project is laid out). The game is Go
 
 ### 1. Tools
 
-- `dotnet --version` should say 8.something.
+- `dotnet --version` should say 8 or newer. (The tests now run on a newer .NET when .NET 8 itself isn't installed;
+  the first run needed `DOTNET_ROLL_FORWARD=Major` for that, which shouldn't be needed any more.)
 - Find Godot's **console** exe (its name looks like `Godot_v4.7.2-stable_mono_win64_console.exe`). The check script
   looks for it next to this project's folder; if it isn't there, search the usual places (Downloads, Desktop,
   `C:\Program Files`, other drives' top folders) and pass its full path with `-Godot`.
@@ -47,7 +48,8 @@ dotnet test tests/DreamGame.Core.Tests
 dotnet build DreamGame.csproj
 ```
 
-All tests should pass (486 at the time of writing) and the build should have no errors. Note the counts and any failures.
+All tests should pass (486 at the time of writing) and the build should have no errors or warnings. Note the counts
+and any failures.
 
 ### 3. The quick check
 
@@ -69,17 +71,22 @@ in **OK** or **CHECK**:
 - Top speed in the drive (the truck actually drove).
 - Truck height change when the tailgate went down (the truck shouldn't rest on its own tailgate).
 
-Then **look at the movers screenshots yourself** (`check\shots\movers`) and say what you see in each:
+Then **look at the movers screenshots yourself** (`check\shots\movers`) and say what you see in each. The Mule starts
+at the end of the airstrip, pointing down the runway (the first run started on the firing line and drove into the
+armor test plates):
 
 | Shot | Should show |
 |---|---|
-| shot_007s | The tailgate (a 3×2 plate behind the truck) has swung back and lies flat behind it |
+| shot_007s | The tailgate (a 3×2 plate standing behind the truck, on a hinge sitting on a stub) has swung back and lies level behind it, at about the height of the truck's bed |
 | shot_010s | The crane turning: the boom (a thin beam lying flat over the truck) part way round |
 | shot_012s | The boom has swung round to a new heading, still lying flat |
 | shot_014s | The boom standing up |
 | shot_017s | The searchlight raised about a metre on its mast, behind the cab |
-| shot_024s, _030s, _034s | Driving in circles, boom up, tailgate closed: **is everything still attached to the truck?** |
+| shot_024s, _030s, _034s | Driving down the runway, weaving gently, boom up, tailgate closed: **is everything still attached to the truck?** The speed shouldn't drop to 0 |
 | shot_042s, _047s | Stopped, tailgate lowered again |
+
+Look closely where the tailgate's hinge meets the stub under it: the first run saw a strip of ground between them
+(the hinge was fixed by its side then); it should sit flat on the stub now.
 
 Also look for anything odd: a part floating away from the truck, a gap or overlap where a moving piece meets its
 hinge or turntable, pieces drawn in the wrong place, the truck tipped over or stuck.
@@ -88,7 +95,8 @@ The **look-mule** run (in the full check) circles the Mule at rest: check nothin
 
 ### 4. The full check
 
-If the quick check ran (even with CHECKs), run everything (about 15 minutes):
+If the quick check ran (even with CHECKs), run everything (about 25 minutes: the battle drills run slower than real
+time, and the script now waits for them):
 
 ```
 powershell -ExecutionPolicy Bypass -File tools\pc_check.ps1
@@ -96,7 +104,8 @@ powershell -ExecutionPolicy Bypass -File tools\pc_check.ps1
 
 It overwrites `check\` with all the runs: looks at three machines, idle, jet, village, time and weather, the
 battleship deck, the battle drills (about 100 and 200 vehicles), movers and look-mule. For each, note the FPS line
-and any errors. Look at a couple of the **drill** and **bigdrill** screenshots and describe the boxes drawn round
+and any errors. FPS is now measured against the real clock (it used to be stuck at a floor of 20 when the game ran
+slower than that), and a run that falls behind real time says how far in its summary. Look at a couple of the **drill** and **bigdrill** screenshots and describe the boxes drawn round
 units (the contact markers): are they readable, or a clutter of overlapping labels?
 
 ### 5. Errors

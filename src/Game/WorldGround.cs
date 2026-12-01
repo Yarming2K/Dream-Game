@@ -173,7 +173,7 @@ public partial class WorldGround : Node3D
     }
 
     /// <summary>Whether the fine ground is ready at a point (after a jump, it takes a moment).</summary>
-    public bool Ready(Vector3 at) => _win != null && _win.Holds(at.X, at.Z) && _job == null;
+    public new bool Ready(Vector3 at) => _win != null && _win.Holds(at.X, at.Z) && _job == null;
 
     /// <summary>You've jumped somewhere: the fine ground follows at once.</summary>
     public void JumpTo(Vector3 at)

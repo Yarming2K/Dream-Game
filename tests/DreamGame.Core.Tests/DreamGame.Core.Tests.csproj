@@ -5,6 +5,8 @@
     <IsPackable>false</IsPackable>
     <Nullable>disable</Nullable>
     <RootNamespace>DreamGame.Core.Tests</RootNamespace>
+    <!-- Run on the newest .NET installed when .NET 8 itself isn't (the owner's PC has 9 and 10). -->
+    <RollForward>Major</RollForward>
   </PropertyGroup>
 
   <ItemGroup>

@@ -63,19 +63,25 @@ foreach ($r in $runs) {
     $gargs = @("--path", ".", "--maximized", "--", "--bench=$scene", "--seconds=$secs", "--out=$out") + ($extra -split " " | Where-Object { $_ -ne "" })
     $log = "$check\logs\$name.txt"
     $p = Start-Process -FilePath $Godot -ArgumentList $gargs -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru -NoNewWindow
-    if (-not $p.WaitForExit(($secs + 120) * 1000)) {
+    # Below 20 FPS the game's clock slows down, so a run's seconds take longer in real time: the drills get much
+    # longer to finish (the big drill ran at about a fifth of real time on the owner's PC).
+    $limit = if ($scene -like "*drill") { $secs * 8 + 120 } else { $secs + 120 }
+    if (-not $p.WaitForExit($limit * 1000)) {
         Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-        $report.Add("`n### ${name}: HUNG (stopped after $($secs + 120) s)")
+        $report.Add("`n### ${name}: HUNG (stopped after $limit s)")
     }
     $text = (Get-Content $log -ErrorAction SilentlyContinue) + (Get-Content "$log.err" -ErrorAction SilentlyContinue)
     $errors = $text | Where-Object { $_ -match "ERROR|SHADER|Exception|error:" } | Group-Object | ForEach-Object { "$($_.Count)x $($_.Name)" }
     $folder = Get-ChildItem $out -Directory | Select-Object -First 1
     $report.Add("`n### $name ($scene $secs s $extra)")
     if ($folder -and (Test-Path "$($folder.FullName)\summary.txt")) {
-        $report.Add((Get-Content "$($folder.FullName)\summary.txt") -join "`n")
-        $csv = Import-Csv "$($folder.FullName)\bench.csv"
+        # (The game writes UTF-8; Windows PowerShell reads it as something else unless told.)
+        $report.Add((Get-Content -Encoding UTF8 "$($folder.FullName)\summary.txt") -join "`n")
+        $csv = Import-Csv -Encoding UTF8 "$($folder.FullName)\bench.csv"
         if ($csv) {
-            $cols = "frame_ms", "scripts_ms", "physics_ms", "draw_calls", "objects", "awake_bodies", "shells", "vehicles"
+            # (Not scripts_ms and physics_ms: those are Godot's one-frame readings, sampled once a second, not averages.
+            # Nor awake_bodies: it reads 0 with the Jolt physics engine.)
+            $cols = "frame_ms", "draw_calls", "objects", "shells", "vehicles"
             $avg = foreach ($c in $cols) { "$c " + [math]::Round(($csv | Measure-Object -Property $c -Average).Average, 2) }
             $report.Add("Averages: " + ($avg -join ", ") + "; worst frame_ms " + [math]::Round(($csv | Measure-Object -Property frame_ms -Maximum).Maximum, 1))
         }

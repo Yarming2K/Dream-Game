@@ -76,8 +76,27 @@ public partial class TestRange
             // Each part at the end of its move, the drive, and the tailgate lowered at the end.
             foreach (int s in new[] { 7, 10, 12, 14, 17, 24, 30, 34, 42, 47 }) _benchShotAt.Add(s);
             _dist = 16f;
+            // On the airstrip, pointing down the runway: 410 m of flat, open ground. (From the firing line, the first
+            // run drove into the armor test plates and sat there.)
+            if (Mounted)
+            {
+                _mount.GlobalTransform = new Transform3D(new Basis(Vector3.Up, _stripYaw), StripStart + Vector3.Up * VehicleBody.SpawnHeight(_mount.Analysis));
+                _follow = _mount.GlobalPosition;
+            }
         }
+
+        _benchClock = Time.GetTicksUsec();
     }
+
+    /// <summary>
+    /// Real time at the start of the second being measured. Frame rates are worked out against it, not the game's
+    /// clock: the game's clock never runs more than three physics steps (50 ms) a frame, so when the game falls below
+    /// 20 FPS its time just slows down, and FPS from game time stuck at 20 (the battle drill's "20 FPS" was that floor).
+    /// </summary>
+    private ulong _benchClock;
+
+    /// <summary>The game's clock against real time over the run, for the summary (1 when it keeps up).</summary>
+    private double _benchGameTime, _benchRealTime;
 
     // ---------- The movers scene ----------
 
@@ -103,10 +122,11 @@ public partial class TestRange
         _mount.SetMover(boom, t >= 12f);
         _mount.SetMover(mast, t >= 14.5f);
 
+        // Down the runway, weaving gently from side to side so the crane is carried round turns as well as straight.
         bool drive = t >= 20f && t < 36f;
         VehicleControls c = _mount.PlayerInput;
         c.Throttle = drive ? 0.8f : 0f;
-        c.Steer = drive && t >= 24f ? 0.5f : 0f;
+        c.Steer = drive && t >= 23f ? 0.3f * Mathf.Sin((t - 23f) * Mathf.Tau / 5f) : 0f;
         c.Brake = !drive;
         _mount.PlayerInput = c;
 
@@ -143,7 +163,9 @@ public partial class TestRange
                         $"(allowed {allowed:0.00} m) {(_benchDrift <= allowed ? "OK" : "CHECK: a moving part's body isn't following the vehicle")}");
         _benchNotes.Add($"Top speed in the drive: {_benchTopSpeed * 3.6f:0} km/h {(_benchTopSpeed > 3f ? "OK" : "CHECK: the truck barely moved")}");
         float rise = _benchHeightAfter - _benchHeightBefore;
-        _benchNotes.Add($"Truck height change when the tailgate went down standing still: {rise:+0.000;-0.000} m " +
+        // (Rounded first: .NET writes a tiny negative number that rounds to zero as "-+0.000".)
+        rise = Mathf.Abs(rise) < 0.0005f ? 0f : rise;
+        _benchNotes.Add($"Truck height change when the tailgate went down standing still: {rise:+0.000;-0.000;0.000} m " +
                         $"{(Mathf.Abs(rise) < 0.05f ? "OK" : "CHECK: the truck may be resting on its own tailgate")}");
         File.WriteAllLines(Path.Combine(_benchDir, "movers.txt"), _benchNotes);
     }
@@ -201,12 +223,22 @@ public partial class TestRange
         _benchFrames++;
         _benchSecond += dt;
         if (_benchSecond < 1f) return;
-        float span = _benchSecond;
+        ulong nowUs = Time.GetTicksUsec();
+        double real = Math.Max((nowUs - _benchClock) / 1e6, 1e-3);
+        _benchClock = nowUs;
+        if (_benchT >= BenchWarmup)
+        {
+            _benchGameTime += _benchSecond;
+            _benchRealTime += real;
+        }
+
         _benchSecond = 0;
         int frames = Mathf.Max(_benchFrames, 1);
         _benchFrames = 0;
 
-        double fps = frames / span;
+        // Against the real clock (see _benchClock).
+        double fps = frames / real;
+        double span = real;
         var perf = new double[Perf.Names.Length];
         for (int i = 0; i < perf.Length; i++) perf[i] = Perf.Take(i, out _) / frames;
         if (_benchT < BenchWarmup) return;
@@ -240,6 +272,9 @@ public partial class TestRange
                 img.SavePng(Path.Combine(_benchDir, shot));
                 _benchShots++;
             }
+
+            // (Saving a screenshot takes a good half second: that isn't counted against the next second.)
+            _benchClock = Time.GetTicksUsec();
         }
 
         Combat c = Combat.Instance;
@@ -341,6 +376,10 @@ public partial class TestRange
             s.AppendLine("Average per frame: " + string.Join(" · ", Perf.Names.Select((n, i) => $"{n} {_benchRows.Average(r => r.perf[i]):0.00} ms")));
             if (worst.heavy != "") s.AppendLine($"Heaviest near the camera then: {worst.heavy}");
         }
+
+        if (_benchRealTime > 0 && _benchGameTime / _benchRealTime < 0.97)
+            s.AppendLine($"The game's clock ran at {_benchGameTime / _benchRealTime:0.00}× real time (below 20 FPS the game slows down instead of " +
+                         $"dropping steps), so this {Bench.Seconds:0} s run took about {Bench.Seconds * _benchRealTime / Math.Max(_benchGameTime, 1e-3):0} s.");
 
         foreach (string note in _benchNotes) s.AppendLine(note);
 

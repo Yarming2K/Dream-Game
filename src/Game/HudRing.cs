@@ -232,7 +232,7 @@ public partial class HudRing : Control
     /// A scale that slides under a fixed caret: ticks every <paramref name="step"/>, longer every <paramref name="major"/>,
     /// <paramref name="degPer"/> degrees round the ring per unit, larger values toward <paramref name="upSign"/>.
     /// </summary>
-    private void Scale(float from, float to, float value, float step, float major, float degPer, float upSign)
+    private new void Scale(float from, float to, float value, float step, float major, float degPer, float upSign)
     {
         Arc(_r, from, to, new Color(Ink, 0.5f), 1.6f * _s);
         float mid = (from + to) * 0.5f, span = (to - from) * 0.5f / degPer;

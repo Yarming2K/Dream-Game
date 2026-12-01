@@ -7,7 +7,7 @@ The scope we agreed on is in [docs/DESIGN.md](docs/DESIGN.md). Built so far: **m
 ## Play it
 
 1. Install **Godot 4.7.2, .NET edition** from [godotengine.org/download](https://godotengine.org/download). Get the one labeled ".NET"; the standard one can't run C#.
-2. Install the **.NET 8 SDK** from [dotnet.microsoft.com/download](https://dotnet.microsoft.com/download/dotnet/8.0).
+2. Install the **.NET 8 SDK** (or newer) from [dotnet.microsoft.com/download](https://dotnet.microsoft.com/download/dotnet/8.0).
 3. Get this repo (Code → Download ZIP, or clone it). Make sure you're on the branch you want to test.
 4. Open Godot, click **Import**, and pick the `project.godot` file in this folder.
 5. Press **F5** (or the ▶ button, top right). The first run takes a moment to build.
