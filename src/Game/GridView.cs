@@ -356,14 +356,51 @@ public sealed partial class GridView
         Callable.From(Flush).CallDeferred();
     }
 
+    /// <summary>
+    /// While set, a big machine being made (a battleship) gets its detailed meshes built a few at a time over the next
+    /// frames (see <see cref="Pump"/>) instead of all at once: spawning two battleships in the big battle drill stalled
+    /// the game for nearly 3 s each. Its far model and its colliders are made at once as before. Set for machines the
+    /// game spawns itself (drill units, deployed units, targets), not for the player's own.
+    /// </summary>
+    public static bool SpreadBigBuilds;
+
+    /// <summary>How many blocks make a machine big enough to spread its building over frames.</summary>
+    private const int BigBuildBlocks = 4000;
+
+    private static readonly Queue<(GridView View, Chunk Chunk)> Pending = new();
+
+    /// <summary>Chunks still waiting for their detailed meshes.</summary>
+    public static int PendingChunks => Pending.Count;
+
+    /// <summary>Builds waiting chunks' detailed meshes for up to <paramref name="budgetMs"/> of this frame.</summary>
+    public static void Pump(double budgetMs)
+    {
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (Pending.Count > 0)
+        {
+            (GridView v, Chunk c) = Pending.Dequeue();
+            if (!c.VisualDirty || !GodotObject.IsInstanceValid(v.Body) || !v._chunks.ContainsKey(c.Key)) continue;
+            v.RebuildVisual(c, share: true, initial: true);
+            c.VisualDirty = false;
+            if ((System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0 / System.Diagnostics.Stopwatch.Frequency > budgetMs) break;
+        }
+    }
+
     /// <summary>Rebuilds the batches and merged colliders of every chunk that changed.</summary>
     public void Flush()
     {
         _flushQueued = false;
         if (!GodotObject.IsInstanceValid(Body)) return;
         _nearNodes.RemoveAll(n => !GodotObject.IsInstanceValid(n.g));
+        bool spread = _building && SpreadBigBuilds && Model.Blocks.Count >= BigBuildBlocks;
         foreach (Chunk c in _dirty)
         {
+            if (c.VisualDirty && spread)
+            {
+                Pending.Enqueue((this, c));
+                continue;
+            }
+
             if (c.VisualDirty) RebuildVisual(c);
             c.VisualDirty = false;
         }
@@ -373,8 +410,11 @@ public sealed partial class GridView
         _colDirty.Clear();
     }
 
-    private void RebuildVisual(Chunk c)
+    /// <param name="share">Use and fill the meshes shared by machines of the same design (while it's being made).</param>
+    /// <param name="initial">Its first build (spread over frames): its far model is already right.</param>
+    private void RebuildVisual(Chunk c, bool? share = null, bool initial = false)
     {
+        bool sharing = (share ?? _building) && _shared != null;
         if (c.Node == null)
         {
             c.Node = new Node3D { Name = "Batch" };
@@ -388,7 +428,7 @@ public sealed partial class GridView
         }
 
         // A vehicle fresh from a design it shares with others reuses their meshes.
-        if (_building && _shared != null && _shared.Chunks.TryGetValue(c.Key, out List<Piece> pieces))
+        if (sharing && _shared.Chunks.TryGetValue(c.Key, out List<Piece> pieces))
         {
             foreach (Piece piece in pieces)
             {
@@ -401,8 +441,8 @@ public sealed partial class GridView
         }
 
         long started = Perf.Now;
-        FarChanged(c.Section, c);
-        List<Piece> made = _building && _shared != null ? new List<Piece>() : null;
+        if (!initial) FarChanged(c.Section, c);
+        List<Piece> made = sharing ? new List<Piece>() : null;
         var groups = new Dictionary<(Mesh, Material, Tier), List<(Transform3D xf, int o)>>();
         var surface = new List<Int3>();
         foreach (BlockInstance b in c.Blocks)

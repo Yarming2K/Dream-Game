@@ -199,11 +199,14 @@ public partial class VehicleBody : RigidBody3D, IGridHost
         }
 
         Livery livery = Liveries.For(bp, a.IsNaval);
+        // A big machine the game spawns (not yours) builds its detailed look over the next frames: see GridView.SpreadBigBuilds.
+        GridView.SpreadBigBuilds = !player;
         v.View = new GridView(v, v.Model, c => calibers.TryGetValue(c, out float cal) ? cal : 76f, shareKey: bp, lod: true,
             livery: livery, waterline: a.Mode == MobilityMode.Ship ? a.Water.WaterlineY : null, // (submarines are one color all over)
             // Tanks get the most mud; aircraft barely any, ships none (the anti-fouling's below the waterline).
             wear: a.IsBuilding ? 0.55f : 0.7f, mud: a.IsNaval ? 0f : a.IsAir ? 0.12f : a.IsBuilding ? 0.3f : 0.8f,
             boxSlopes: !a.IsBuilding);
+        GridView.SpreadBigBuilds = false;
         v.Radius = v.View.BoundingRadius();
         v.CollisionLayer = GridRegistry.Layers.Vehicles;
         v.CollisionMask = GridRegistry.Layers.All;
@@ -507,6 +510,7 @@ public partial class VehicleBody : RigidBody3D, IGridHost
 
         if (PlayerInput.Fire) FirePlayerGuns();
         Perf.Add(Perf.Ai, t3);
+        long t4 = Perf.Now;
         PowerTick(dt);
         FireTick(dt);
         InteriorTick(dt);
@@ -528,6 +532,7 @@ public partial class VehicleBody : RigidBody3D, IGridHost
         MoverTick(dt);
         View.SyncColliders();
         MarkerTick();
+        Perf.Add(Perf.Upkeep, t4);
     }
 
     /// <summary>Freezes an AI ground vehicle that has sat still with its brakes on for a while, and thaws it when it should move.</summary>

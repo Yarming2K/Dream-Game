@@ -15,6 +15,9 @@ public partial class PerfOverlay : PanelContainer
     private float _timer;
     private int _frames;
 
+    /// <summary>The frame clock's numbers added up since the readout last refreshed.</summary>
+    private FrameClock.Frame _clock;
+
     public override void _Ready()
     {
         MouseFilter = MouseFilterEnum.Ignore;
@@ -63,12 +66,10 @@ public partial class PerfOverlay : PanelContainer
         // (The first seconds are loading.)
         if (frame < HitchMs || Time.GetTicksMsec() < 8000) return;
 
-        double process = Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000.0;
-        double physics = Performance.GetMonitor(Performance.Monitor.TimePhysicsProcess) * 1000.0;
-        double rest = System.Math.Max(0, frame - process - physics);
         string systems = string.Join(", ", Enumerable.Range(0, _frameMs.Length).Where(i => _frameMs[i] >= 5)
             .OrderByDescending(i => _frameMs[i]).Select(i => $"{Perf.Names[i]} {_frameMs[i]:0}"));
-        string line = $"{Time.GetTimeStringFromSystem()}  {frame:0} ms frame: physics {physics:0} · scripts {process:0} · drawing and other {rest:0}" +
+        FrameClock.Frame fc = FrameClock.Last;
+        string line = $"{Time.GetTimeStringFromSystem()}  {frame:0} ms frame: {FrameClock.Describe(fc, fc.Steps)}" +
                       $" · garbage collection {gcMs:0} ms" + (d0 + d1 + d2 > 0 ? $" (gen0 +{d0}, gen1 +{d1}, gen2 +{d2})" : "") +
                       (systems.Length > 0 ? $" · in the game's systems: {systems}" : "");
         _hitchCount++;
@@ -98,14 +99,22 @@ public partial class PerfOverlay : PanelContainer
         if (!Visible) return;
         _frames++;
         _timer += (float)delta;
+        FrameClock.Frame last = FrameClock.Last;
+        _clock.Steps += last.Steps;
+        _clock.Engine += last.Engine;
+        _clock.PhysicsCode += last.PhysicsCode;
+        _clock.FrameCode += last.FrameCode;
+        _clock.DrawCpu += last.DrawCpu;
+        _clock.DrawGpu += last.DrawGpu;
+        _clock.Total += last.Total;
         if (_timer < 0.5f) return;
 
         int frames = Mathf.Max(_frames, 1);
         _timer = 0;
         _frames = 0;
+        FrameClock.Frame avg = _clock;
+        _clock = default;
         double fps = Performance.GetMonitor(Performance.Monitor.TimeFps);
-        double process = Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000.0;
-        double physics = Performance.GetMonitor(Performance.Monitor.TimePhysicsProcess) * 1000.0;
         double draws = Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame);
         double objects = Performance.GetMonitor(Performance.Monitor.RenderTotalObjectsInFrame);
         double tris = Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame);
@@ -137,7 +146,13 @@ public partial class PerfOverlay : PanelContainer
         string Good(double v, double ok, double bad) => Ui.Hex(v <= ok ? Ui.Good : v <= bad ? Ui.Warn : Ui.Bad);
         var sb = new StringBuilder();
         sb.Append($"[b]{fps:0} FPS[/b]  [color={Good(1000.0 / Mathf.Max((float)fps, 1f), 17, 34)}]{1000.0 / Mathf.Max((float)fps, 1f):0.0} ms[/color]");
-        sb.Append($"   [color={Ui.Hex(Ui.Dim)}]scripts {process:0.0} · physics {physics:0.0} ms[/color]\n");
+        sb.Append('\n');
+        avg.Engine /= frames;
+        avg.PhysicsCode /= frames;
+        avg.FrameCode /= frames;
+        avg.DrawCpu /= frames;
+        avg.DrawGpu /= frames;
+        sb.Append($"[color={Ui.Hex(Ui.Dim)}]A frame: {FrameClock.Describe(avg, avg.Steps / (double)frames)}[/color]\n");
         sb.Append($"Drawn: [b]{draws:0}[/b] draw calls · {objects:0} objects · {tris / 1e6:0.00} M triangles\n");
         sb.Append($"Vehicles [b]{vehicles}[/b] ({far} far model, {parked} parked) · structures {structures} · wrecks {wrecks}\n");
         sb.Append($"Shells [b]{c?.ShellCount ?? 0}[/b] · tracer pieces {c?.TracersDrawn ?? 0} · effects {FxNode.Live} · lights {Effects.LightsLive}\n");

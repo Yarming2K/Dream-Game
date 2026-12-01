@@ -8,8 +8,13 @@ namespace DreamGame.Game;
 /// </summary>
 public static class Perf
 {
-    public const int Shells = 0, Blasts = 1, Vehicles = 2, Ai = 3, Water = 4, Air = 5, Effects = 6, Visuals = 7;
-    public static readonly string[] Names = { "Shells", "Explosions", "Driving", "AI gunners", "Ships", "Aircraft", "Effects", "Rebuilds" };
+    public const int Shells = 0, Blasts = 1, Vehicles = 2, Ai = 3, Water = 4, Air = 5, Effects = 6, Visuals = 7, Upkeep = 8, Hud = 9;
+
+    /// <summary>
+    /// (Upkeep: the rest of each vehicle's physics step: power, fires, interiors, fittings, reloading, engine sound,
+    /// moving parts, collider sync, markers. HUD: the range's on-screen instruments and contact markers.)
+    /// </summary>
+    public static readonly string[] Names = { "Shells", "Explosions", "Driving", "AI gunners", "Ships", "Aircraft", "Effects", "Rebuilds", "Upkeep", "HUD" };
 
     private static readonly long[] Ticks = new long[Names.Length];
     private static readonly int[] Calls = new int[Names.Length];

@@ -25,15 +25,21 @@ public partial class TestRange
     private bool _benchLive, _benchDone;
     private float _benchWorstFps = float.MaxValue;
     private StringBuilder _benchCsv;
-    private readonly List<(float t, double fps, double[] perf, string heavy)> _benchRows = new();
+    private readonly List<(float t, double fps, double[] perf, string heavy, FrameClock.Frame clock, double steps, double gc)> _benchRows = new();
+    private System.TimeSpan _benchGc;
     private readonly HashSet<int> _benchShotAt = new();
 
     private void BenchStart()
     {
         _benchDir = Bench.Folder();
-        _benchCsv = new StringBuilder("t,fps,frame_ms,scripts_ms,physics_ms,draw_calls,objects,triangles_m,vehicles,awake_bodies,shells,tracers,effects,lights,nodes,screenshot," +
+        // Per frame, from the frame clock (see FrameClock): physics steps, the physics engine, the game's physics code,
+        // its per-frame code, drawing on the processor and on the graphics card, and garbage collection.
+        _benchCsv = new StringBuilder("t,fps,frame_ms,physics_steps,engine_ms,physics_code_ms,frame_code_ms,draw_cpu_ms,draw_gpu_ms,gc_ms," +
+                                      "draw_calls,objects,triangles_m,vehicles,shells,tracers,effects,lights,nodes,screenshot," +
                                       string.Join(",", Perf.Names.Select(n => n.Replace(' ', '_') + "_ms")) + "\n");
         for (int i = 0; i < Perf.Names.Length; i++) Perf.Take(i, out _);
+        FrameClock.TakeSums(out _);
+        _benchGc = System.GC.GetTotalPauseDuration();
         foreach (int s in new[] { 3, (int)(Bench.Seconds / 2), (int)Bench.Seconds - 2 }) _benchShotAt.Add(s);
         if (Bench.Scene == "village" && Mounted)
         {
@@ -241,6 +247,11 @@ public partial class TestRange
         double span = real;
         var perf = new double[Perf.Names.Length];
         for (int i = 0; i < perf.Length; i++) perf[i] = Perf.Take(i, out _) / frames;
+        FrameClock.Frame clock = FrameClock.TakeSums(out int clockFrames);
+        double steps = clock.Steps / (double)Math.Max(clockFrames, 1);
+        System.TimeSpan gcNow = System.GC.GetTotalPauseDuration();
+        double gc = (gcNow - _benchGc).TotalMilliseconds / frames;
+        _benchGc = gcNow;
         if (_benchT < BenchWarmup) return;
 
         int vehicles = 0;
@@ -281,20 +292,18 @@ public partial class TestRange
         string F(double v) => v.ToString("0.00", CultureInfo.InvariantCulture);
         _benchCsv.Append(string.Join(",",
             F(_benchT), F(fps), F(1000.0 * span / frames),
-            F(Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000.0),
-            F(Performance.GetMonitor(Performance.Monitor.TimePhysicsProcess) * 1000.0),
+            F(steps), F(clock.Engine), F(clock.PhysicsCode), F(clock.FrameCode), F(clock.DrawCpu), F(clock.DrawGpu), F(gc),
             Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame).ToString("0", CultureInfo.InvariantCulture),
             Performance.GetMonitor(Performance.Monitor.RenderTotalObjectsInFrame).ToString("0", CultureInfo.InvariantCulture),
             F(Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame) / 1e6),
             vehicles.ToString(CultureInfo.InvariantCulture),
-            Performance.GetMonitor(Performance.Monitor.Physics3DActiveObjects).ToString("0", CultureInfo.InvariantCulture),
             (c?.ShellCount ?? 0).ToString(CultureInfo.InvariantCulture),
             (c?.TracersDrawn ?? 0).ToString(CultureInfo.InvariantCulture),
             FxNode.Live.ToString(CultureInfo.InvariantCulture),
             Effects.LightsLive.ToString(CultureInfo.InvariantCulture),
             Performance.GetMonitor(Performance.Monitor.ObjectNodeCount).ToString("0", CultureInfo.InvariantCulture),
             shot) + "," + string.Join(",", perf.Select(F)) + "\n");
-        if (shot == "") _benchRows.Add((_benchT, fps, perf, heavyText));
+        if (shot == "") _benchRows.Add((_benchT, fps, perf, heavyText, clock, steps, gc));
 
         if (_benchT >= Bench.Seconds) BenchFinish();
     }
@@ -370,10 +379,18 @@ public partial class TestRange
         {
             List<double> sorted = _benchRows.Select(r => r.fps).OrderBy(f => f).ToList();
             s.AppendLine($"FPS: average {sorted.Average():0.0}, median {sorted[sorted.Count / 2]:0.0}, worst second {sorted[0]:0.0}, best {sorted[^1]:0.0}");
-            (float t, double fps, double[] perf, string heavy) worst = _benchRows.OrderBy(r => r.fps).First();
-            s.AppendLine($"Slowest second at {worst.t:0} s ({worst.fps:0.0} FPS). Per frame: " +
+            var worst = _benchRows.OrderBy(r => r.fps).First();
+            s.AppendLine($"Slowest second at {worst.t:0} s ({worst.fps:0.0} FPS). A frame then: {FrameClock.Describe(worst.clock, worst.steps)}; " +
+                         $"garbage collection {worst.gc:0.0} ms. In the game's systems: " +
                          string.Join(" · ", Perf.Names.Select((n, i) => $"{n} {worst.perf[i]:0.00} ms")));
-            s.AppendLine("Average per frame: " + string.Join(" · ", Perf.Names.Select((n, i) => $"{n} {_benchRows.Average(r => r.perf[i]):0.00} ms")));
+            var mean = new FrameClock.Frame
+            {
+                Engine = _benchRows.Average(r => r.clock.Engine), PhysicsCode = _benchRows.Average(r => r.clock.PhysicsCode),
+                FrameCode = _benchRows.Average(r => r.clock.FrameCode), DrawCpu = _benchRows.Average(r => r.clock.DrawCpu),
+                DrawGpu = _benchRows.Average(r => r.clock.DrawGpu),
+            };
+            s.AppendLine($"Average frame: {FrameClock.Describe(mean, _benchRows.Average(r => r.steps))}; garbage collection {_benchRows.Average(r => r.gc):0.0} ms");
+            s.AppendLine("Average per frame in the game's systems: " + string.Join(" · ", Perf.Names.Select((n, i) => $"{n} {_benchRows.Average(r => r.perf[i]):0.00} ms")));
             if (worst.heavy != "") s.AppendLine($"Heaviest near the camera then: {worst.heavy}");
         }
 

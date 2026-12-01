@@ -1098,7 +1098,13 @@ public partial class TestRange : Node3D
         }
 
         _hurtFlash = Mathf.Max(0, _hurtFlash - dt * 1.2f);
+        long hudStarted = Perf.Now;
         UpdateHud(dt);
+        Perf.Add(Perf.Hud, hudStarted);
+        // Big machines spawned mid-game finish building their detailed look, a few milliseconds a frame.
+        long built = Perf.Now;
+        GridView.Pump(4.0);
+        Perf.Add(Perf.Visuals, built);
     }
 
     /// <summary>

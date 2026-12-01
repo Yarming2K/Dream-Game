@@ -17,6 +17,7 @@ public partial class Main : Node
         System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency;
         GameInput.Register();
         Sfx.SetupBuses();
+        FrameClock.Install(this);
         Bench.Parse(OS.GetCmdlineUserArgs());
         Display.FullRes = Bench.FullRes;
         Window w = GetWindow();

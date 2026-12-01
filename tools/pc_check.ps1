@@ -1,6 +1,6 @@
 # Dream Game: a full check on a Windows PC, in one go.
 #
-#   powershell -ExecutionPolicy Bypass -File tools\pc_check.ps1 [-Godot <path to the console exe>] [-Quick]
+#   powershell -ExecutionPolicy Bypass -File tools\pc_check.ps1 [-Godot <path to the console exe>] [-Quick | -Perf]
 #
 # Run from the repository folder. Builds the game, imports its assets, runs the benchmark scenes one after
 # another (each in its own game window, each with a time limit), and writes everything to check\report.md:
@@ -8,7 +8,9 @@
 # are (copied into check\shots). -Quick runs just the look, idle and movers scenes.
 param(
     [string]$Godot = "",
-    [switch]$Quick
+    [switch]$Quick,
+    # Just the scenes that measure speed (idle, the battleship deck and both battle drills), for the optimization pass.
+    [switch]$Perf
 )
 
 $ErrorActionPreference = "Continue"
@@ -54,6 +56,7 @@ $runs = @(
     @("look-mule", "look", 30, "--design=Mule")
 )
 if ($Quick) { $runs = $runs | Where-Object { $_[1] -in @("look", "idle", "movers") } }
+if ($Perf) { $runs = $runs | Where-Object { $_[0] -in @("idle", "deck", "drill", "bigdrill") } }
 
 $report.Add("`n## Runs")
 foreach ($r in $runs) {
@@ -79,9 +82,8 @@ foreach ($r in $runs) {
         $report.Add((Get-Content -Encoding UTF8 "$($folder.FullName)\summary.txt") -join "`n")
         $csv = Import-Csv -Encoding UTF8 "$($folder.FullName)\bench.csv"
         if ($csv) {
-            # (Not scripts_ms and physics_ms: those are Godot's one-frame readings, sampled once a second, not averages.
-            # Nor awake_bodies: it reads 0 with the Jolt physics engine.)
-            $cols = "frame_ms", "draw_calls", "objects", "shells", "vehicles"
+            # Where a frame's time goes (the game's frame clock), then what was on screen.
+            $cols = "frame_ms", "physics_steps", "engine_ms", "physics_code_ms", "frame_code_ms", "draw_cpu_ms", "draw_gpu_ms", "gc_ms", "draw_calls", "objects", "shells", "vehicles"
             $avg = foreach ($c in $cols) { "$c " + [math]::Round(($csv | Measure-Object -Property $c -Average).Average, 2) }
             $report.Add("Averages: " + ($avg -join ", ") + "; worst frame_ms " + [math]::Round(($csv | Measure-Object -Property frame_ms -Maximum).Maximum, 1))
         }
