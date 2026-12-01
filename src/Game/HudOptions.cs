@@ -37,7 +37,8 @@ public partial class HudOptions : Control
     private readonly List<(Button button, CrewOrder order)> _orders = new();
     private readonly List<(Button button, OverlayStyle style)> _styles = new();
     private Button _lights, _smoke, _blade, _live, _ammo, _flight;
-    private GlassPanel _ordersPanel, _systemsPanel, _ammoPanel, _stylePanel;
+    private GlassPanel _ordersPanel, _systemsPanel, _ammoPanel, _stylePanel, _controlsPanel;
+    private VehicleBody _controlsFor;
     private VehicleBody _v;
     private Vector2 _pos;
     private bool _placed;
@@ -185,6 +186,40 @@ public partial class HudOptions : Control
         }
     }
 
+    /// <summary>
+    /// The design's controls and the keys they're on, to look up while driving (they're changed in the builder's
+    /// CONTROLS mode). Built again for each vehicle, its height fitted to the list.
+    /// </summary>
+    private void BuildControls(VehicleBody v)
+    {
+        _controlsFor = v;
+        _controlsPanel?.QueueFree();
+        List<ControlDef> list = Controls.For(v.Analysis);
+        int rows = (list.Count + 1) / 2;
+        _controlsPanel = Section(58 + rows * 22, "CONTROLS · CHANGE THEM IN THE BUILDER", out VBoxContainer body);
+        var grid = new GridContainer { Columns = 4, MouseFilter = MouseFilterEnum.Ignore };
+        grid.AddThemeConstantOverride("h_separation", 12);
+        grid.AddThemeConstantOverride("v_separation", 2);
+        body.AddChild(grid);
+        foreach (ControlDef c in list)
+        {
+            string keys = c.IsPair
+                ? $"{Controls.LabelOf(v.Blueprint, c.Actions[0])}  ·  {Controls.LabelOf(v.Blueprint, c.Actions[1])}"
+                : Controls.LabelOf(v.Blueprint, c.Actions[0]);
+            grid.AddChild(Cell(c.Name.ToUpperInvariant(), GlassStyle.CyanDim, 132));
+            grid.AddChild(Cell(keys, GlassStyle.Text, 100));
+        }
+    }
+
+    private static Label Cell(string text, Color color, float width)
+    {
+        var l = new Label { Text = text, CustomMinimumSize = new Vector2(width, 20), ClipText = true, MouseFilter = MouseFilterEnum.Ignore };
+        l.AddThemeFontOverride("font", GlassStyle.Label);
+        l.AddThemeFontSizeOverride("font_size", 12);
+        l.AddThemeColorOverride("font_color", color);
+        return l;
+    }
+
     // ------------------------------------------------------------------ each frame
 
     /// <summary>Shows the panel for <paramref name="v"/> and keeps it beside the vehicle on screen.</summary>
@@ -193,6 +228,7 @@ public partial class HudOptions : Control
         bool changed = v != _v;
         _v = v;
         if (v == null || !IsInstanceValid(v) || cam == null) return;
+        if (v != _controlsFor) BuildControls(v);
         Vector2 view = GetViewportRect().Size;
         float scale = Mathf.Clamp(view.Y / 1080f, 0.6f, 1.6f) * 0.9f;
         _stack.Scale = new Vector2(scale, scale);
@@ -224,7 +260,11 @@ public partial class HudOptions : Control
         _lights.SetPressedNoSignal(v.LightsOn);
         int smoke = v.Model.Instances.Count(b => b.Def.Id == "smoke_launcher");
         _smoke.Visible = smoke > 0;
-        _smoke.Text = $"SMOKE {v.SmokeReady}  [Z]";
+        _smoke.Text = $"SMOKE {v.SmokeReady}  [{GameInput.Label("smoke")}]";
+        _lights.Text = $"LIGHTS  [{GameInput.Label("lights")}]";
+        _blade.Text = $"BLADE  [{GameInput.Label("blade")}]";
+        _live.Text = $"LIVE FIRE  [{GameInput.Label("live_fire")}]";
+        _flight.Text = $"DIRECT FLIGHT  [{GameInput.Label("flight_mode")}]";
         _smoke.Disabled = v.SmokeReady == 0;
         _blade.Visible = v.HasBlade;
         _blade.SetPressedNoSignal(v.BladeDown);
@@ -235,7 +275,7 @@ public partial class HudOptions : Control
         _ammoPanel.Visible = v.Guns.Count > 0;
         string ammo = v.SelectedAmmo switch { AmmoType.HE => "HE", AmmoType.Flak => "FLAK", _ => "AP" };
         VehicleBody.GunRt g = v.Guns.FirstOrDefault(x => x.Alive);
-        _ammo.Text = g == null ? "NO GUNS LEFT" : $"◀    {ammo} · {v.Rounds(g, v.SelectedAmmo)} ROUNDS    ▶      [Q]";
+        _ammo.Text = g == null ? "NO GUNS LEFT" : $"◀    {ammo} · {v.Rounds(g, v.SelectedAmmo)} ROUNDS    ▶      [{GameInput.Label("toggle_ammo")}]";
 
         OverlayStyle pick = v.Overlay;
         foreach ((Button b, OverlayStyle s) in _styles) b.SetPressedNoSignal(s == pick);

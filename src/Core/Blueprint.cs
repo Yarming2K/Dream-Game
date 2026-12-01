@@ -72,6 +72,19 @@ public sealed class Blueprint
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string Role { get; set; }
 
+    /// <summary>
+    /// The keys this design puts its controls on, where they differ from the game's (action name to key names; see
+    /// <see cref="DreamGame.Core.Controls"/>). Null: all the game's.
+    /// </summary>
+    [JsonPropertyName("controls")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, List<string>> Controls { get; set; }
+
+    /// <summary>Keys every vehicle shares (the map's M, say) that this design uses for one of its own controls instead.</summary>
+    [JsonPropertyName("takes")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string> TakenKeys { get; set; }
+
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = false };
 
     public string ToJson() => JsonSerializer.Serialize(this, Options);
@@ -147,6 +160,22 @@ public sealed class Blueprint
 
         if (string.IsNullOrWhiteSpace(bp.Role)) bp.Role = null;
 
+        // Controls: drop empty names; keep actions we don't know yet (a later version's parts), they do no harm.
+        if (bp.Controls != null)
+        {
+            foreach (string action in bp.Controls.Keys.ToList())
+            {
+                List<string> keys = bp.Controls[action];
+                if (string.IsNullOrWhiteSpace(action) || keys == null) bp.Controls.Remove(action);
+                else bp.Controls[action] = keys.Where(k => !string.IsNullOrWhiteSpace(k)).Distinct().ToList();
+            }
+
+            if (bp.Controls.Count == 0) bp.Controls = null;
+        }
+
+        bp.TakenKeys = bp.TakenKeys?.Where(k => !string.IsNullOrWhiteSpace(k)).Distinct().ToList();
+        if (bp.TakenKeys is { Count: 0 }) bp.TakenKeys = null;
+
         foreach (string id in unknown) problems?.Add($"Unknown block type '{id}' was skipped.");
         bp.Blocks = kept;
         bp.Format = CurrentFormat;
@@ -197,6 +226,8 @@ public sealed class Blueprint
         c.Shapes = Shapes?.Select(sh => sh.Clone()).ToList();
         c.Zones = Zones?.Select(z => z.Clone()).ToList();
         c.Role = Role;
+        c.Controls = Controls?.ToDictionary(kv => kv.Key, kv => kv.Value.ToList());
+        c.TakenKeys = TakenKeys?.ToList();
         return c;
     }
 }

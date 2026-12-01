@@ -137,6 +137,11 @@ public partial class Builder : Node3D
         /// <summary>A change to the zones (see BuilderZones): all of them before and after.</summary>
         public bool IsZones;
         public List<BlueprintZone> ZonesBefore, ZonesAfter;
+
+        /// <summary>A change to the design's keys (see BuilderControls): all of them before and after.</summary>
+        public bool IsControls;
+        public Dictionary<string, List<string>> ControlsBefore, ControlsAfter;
+        public List<string> TakenBefore, TakenAfter;
     }
 
     private readonly Stack<List<Change>> _undo = new();
@@ -526,6 +531,13 @@ public partial class Builder : Node3D
                 continue;
             }
 
+            if (ch.IsControls)
+            {
+                if (redo) SetControlsState(ch.ControlsAfter, ch.TakenAfter);
+                else SetControlsState(ch.ControlsBefore, ch.TakenBefore);
+                continue;
+            }
+
             if (!ch.IsShape)
             {
                 SetCell(ch.Cell, redo ? ch.After : ch.Before, animate);
@@ -565,6 +577,13 @@ public partial class Builder : Node3D
         _zoneSel = null;
         SetZones(bp.Zones);
         _role = bp.Role;
+        var keysBefore = ControlsState();
+        changes.Add(new Change
+        {
+            IsControls = true, ControlsBefore = keysBefore.Keys, TakenBefore = keysBefore.Taken,
+            ControlsAfter = bp.Controls?.ToDictionary(kv => kv.Key, kv => kv.Value.ToList()), TakenAfter = bp.TakenKeys?.ToList(),
+        });
+        SetControlsState(bp.Controls, bp.TakenKeys);
         if (recordUndo) Commit(changes);
         _name = bp.Name;
         if (_nameEdit != null) _nameEdit.Text = _name;
@@ -581,6 +600,7 @@ public partial class Builder : Node3D
         bp.Shapes = _shapes.Count > 0 ? _shapes.Values.OrderBy(sh => sh.Id).Select(sh => sh.Clone()).ToList() : null;
         bp.Zones = _zones.Count > 0 ? CloneZones() : null;
         bp.Role = _role;
+        (bp.Controls, bp.TakenKeys) = ControlsState();
         return bp;
     }
 
@@ -715,6 +735,8 @@ public partial class Builder : Node3D
     {
         // Clicking the 3D view takes keyboard focus away from the name box, so shortcut keys work again.
         if (mb.Pressed) GetViewport().GuiReleaseFocus();
+        // In CONTROLS mode the mouse only moves the camera: no placing, removing or picking.
+        if (_controlsMode && mb.ButtonIndex == MouseButton.Left) return;
         switch (mb.ButtonIndex)
         {
             case MouseButton.WheelUp when mb.Pressed && _boxActive:
@@ -803,7 +825,7 @@ public partial class Builder : Node3D
                     _rmbDown = false;
                     // While pasting, a right click (not a drag to turn the camera) stops pasting instead of removing.
                     if (_pasting && !_dragged) StopPaste();
-                    else if (!_dragged && PickCell(out Int3 removeCell, out _, out bool onBlockR) && onBlockR) Remove(removeCell);
+                    else if (!_dragged && !_controlsMode && PickCell(out Int3 removeCell, out _, out bool onBlockR) && onBlockR) Remove(removeCell);
                 }
 
                 break;
@@ -817,7 +839,7 @@ public partial class Builder : Node3D
                 else if (_mmbDown)
                 {
                     _mmbDown = false;
-                    if (!_dragged && PickCell(out Int3 pickCell, out _, out bool onBlockM) && onBlockM)
+                    if (!_dragged && !_controlsMode && PickCell(out Int3 pickCell, out _, out bool onBlockM) && onBlockM)
                     {
                         BlueprintBlock b = _cells[pickCell];
                         Select(BlockCatalog.Get(b.Id));
@@ -1183,7 +1205,7 @@ public partial class Builder : Node3D
         }
 
         bool ok = show && Fits(_selected, cell, _orientation);
-        _ghost.Visible = show;
+        _ghost.Visible = show && !_controlsMode;
         if (show)
         {
             _ghost.Position = Conv.CellPos(cell);
@@ -1195,7 +1217,7 @@ public partial class Builder : Node3D
         int mo = Orientations.MirrorOf(_selected, _orientation);
         bool overlapsSelf = Footprint.Cells(_selected, mc, mo).Any(x => Footprint.Cells(_selected, cell, _orientation).Contains(x));
         bool mirrorShow = show && _mirror && !overlapsSelf;
-        _ghostMirror.Visible = mirrorShow;
+        _ghostMirror.Visible = mirrorShow && !_controlsMode;
         if (mirrorShow)
         {
             _ghostMirror.Transform = Conv.BlockTransform(mc, mo);
@@ -1213,6 +1235,7 @@ public partial class Builder : Node3D
     private void ApplyAnalysis(VehicleAnalysis a)
     {
         _analysis = a;
+        if (_controlsMode) RefreshControls();
 
         // Barrels take the caliber of the gun they belong to.
         foreach (GunInfo g in _analysis.Guns)
@@ -1620,6 +1643,7 @@ public partial class Builder : Node3D
         _nameEdit.TextChanged += t => _name = string.IsNullOrWhiteSpace(t) ? "Untitled" : t.Trim();
         _nameEdit.TextSubmitted += _ => _nameEdit.ReleaseFocus();
         nameBox.AddChild(_nameEdit);
+        nameBox.AddChild(BuildModeSwitch());
         top.AddChild(nameBox);
 
         _overlayPicker = new OptionButton
@@ -1659,6 +1683,7 @@ public partial class Builder : Node3D
         left.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         VBoxContainer lcol = Ui.Column(10);
         left.AddChild(lcol);
+        _partsColumn = lcol;
         lcol.AddChild(Ui.Section("Parts"));
         _categoryFlow = new HFlowContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         _categoryFlow.AddThemeConstantOverride("h_separation", 5);
@@ -1695,6 +1720,7 @@ public partial class Builder : Node3D
         right.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
         right.AddChild(scroll);
+        _designScroll = scroll;
         _dash = Ui.Column(10);
         _dash.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         _dash.CustomMinimumSize = new Vector2(310, 0);
@@ -1703,6 +1729,7 @@ public partial class Builder : Node3D
         // The tools on a curved rail along the bottom: the mouse buttons as reminders, the rest as buttons.
         var tools = new CurvedRail { Bottom = true, Bow = 18f, Band = 46f };
         root.AddChild(tools);
+        _toolsRail = tools;
         tools.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterBottom);
         tools.GrowHorizontal = Control.GrowDirection.Both;
         tools.GrowVertical = Control.GrowDirection.Begin;
@@ -1740,6 +1767,7 @@ public partial class Builder : Node3D
         tools.AddChild(Ui.Button("TURN · R T G", () => Rotate(Orientations.RotateAroundY(_orientation, 1)), "Turn the part (R round the up axis, T the side, G the front)", "Pill"));
         tools.AddChild(Ui.Button("FOCUS · F", FocusCamera, "Bring the camera back to the design (F)", "Pill"));
         SetMirror(_mirror);
+        BuildControlsUi(root, left, right);
 
         _carvePanel = BuildCarvePanel();
         root.AddChild(_carvePanel);

@@ -1,59 +1,81 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using DreamGame.Core;
 using Godot;
 
 namespace DreamGame.Game;
 
-/// <summary>Keyboard and mouse bindings, registered in code so they're easy to read and change.</summary>
+/// <summary>
+/// Keyboard and mouse bindings, registered in code so they're easy to read and change. The keys a design's controls
+/// are on come from Core's <see cref="Controls"/> (the game's defaults, or the design's own): <see cref="ApplyDesign"/>
+/// puts a design's keys in place while you're in its seat and the game's back when you leave.
+/// </summary>
 public static class GameInput
 {
+    private static HashSet<string> _taken = new();
+
     public static void Register()
     {
-        AddKeys("move_forward", Key.W, Key.Up);
-        AddKeys("move_back", Key.S, Key.Down);
-        AddKeys("steer_left", Key.A, Key.Left);
-        AddKeys("steer_right", Key.D, Key.Right);
-        AddKeys("brake", Key.Space);
-        AddMouse("fire", MouseButton.Left);
-        AddMouse("zoom", MouseButton.Right);
-        AddKeys("toggle_ammo", Key.Q);
-        AddKeys("recover", Key.R);
-        AddKeys("respawn", Key.Backspace);
-        AddKeys("reset_targets", Key.T);
-        AddKeys("to_builder", Key.Tab);
-        AddKeys("help", Key.F1);
-        AddKeys("interact", Key.E);
-        AddKeys("live_fire", Key.L);
-        AddKeys("gunner_mode", Key.G);
-        AddKeys("torpedo", Key.F);
-        AddKeys("missile", Key.X);
-        AddKeys("dive", Key.C);
-        AddKeys("bomb", Key.B);
-        AddKeys("vtol", Key.V);
-        AddKeys("perf_overlay", Key.F3);
-        AddKeys("render_scale", Key.F4);
-        AddKeys("time_of_day", Key.F6);
-        AddKeys("weather", Key.F7);
-        AddKeys("battle_drill", Key.F8);
-        AddKeys("tactical_map", Key.M);
-        AddKeys("lights", Key.H);
-        AddKeys("smoke", Key.Z);
-        AddKeys("blade", Key.K);
-        AddKeys("emergency_power", Key.N);
-        AddKeys("vehicle_options", Key.O);
-        AddKeys("flight_mode", Key.U);
-        AddKeys("zone_planner", Key.P);
+        foreach ((string action, string[] keys) in Controls.Defaults) Set(action, keys);
+        foreach ((string action, string key) in Controls.GameWideActions) Set(action, new[] { key });
     }
 
-    private static void AddKeys(string action, params Key[] keys)
+    /// <summary>
+    /// Puts a design's keys on its controls (null: the game's), and takes the keys every vehicle shares that the design
+    /// uses for its own controls off the game's actions while it's in charge.
+    /// </summary>
+    public static void ApplyDesign(Blueprint bp)
     {
-        if (InputMap.HasAction(action)) return;
-        InputMap.AddAction(action);
-        foreach (Key k in keys) InputMap.ActionAddEvent(action, new InputEventKey { PhysicalKeycode = k });
+        _taken = bp?.TakenKeys != null ? new HashSet<string>(bp.TakenKeys) : new HashSet<string>();
+        foreach (string action in Controls.Defaults.Keys) Set(action, Controls.KeysOf(bp, action));
+        foreach ((string action, string key) in Controls.GameWideActions) Set(action, _taken.Contains(key) ? Array.Empty<string>() : new[] { key });
     }
 
-    private static void AddMouse(string action, MouseButton button)
+    /// <summary>Whether the design you're in has taken one of the shared keys (the seat keys 1 to 3 are read directly).</summary>
+    public static bool TakenByDesign(Key key) => _taken.Contains(key.ToString());
+
+    /// <summary>The key names an input event stands for, as Core names them ("W", "Mouse:Right"), or null.</summary>
+    public static string NameOf(InputEvent e) => e switch
     {
-        if (InputMap.HasAction(action)) return;
-        InputMap.AddAction(action);
-        InputMap.ActionAddEvent(action, new InputEventMouseButton { ButtonIndex = button });
+        InputEventKey k => k.PhysicalKeycode == Key.None ? null : k.PhysicalKeycode.ToString(),
+        InputEventMouseButton mb => mb.ButtonIndex switch
+        {
+            MouseButton.Left => "Mouse:Left", MouseButton.Right => "Mouse:Right", MouseButton.Middle => "Mouse:Middle",
+            MouseButton.WheelUp => "Mouse:WheelUp", MouseButton.WheelDown => "Mouse:WheelDown", _ => null,
+        },
+        _ => null,
+    };
+
+    /// <summary>An action's keys as they're printed ("W / ↑"), for hints on screen.</summary>
+    public static string Label(string action)
+    {
+        if (!InputMap.HasAction(action)) return "";
+        var names = InputMap.ActionGetEvents(action).Select(NameOf).Where(n => n != null).ToList();
+        return names.Count == 0 ? "–" : string.Join(" / ", names.Select(Controls.Label));
+    }
+
+    private static InputEvent EventFor(string key)
+    {
+        if (key.StartsWith("Mouse:"))
+        {
+            MouseButton b = key[6..] switch
+            {
+                "Left" => MouseButton.Left, "Right" => MouseButton.Right, "Middle" => MouseButton.Middle,
+                "WheelUp" => MouseButton.WheelUp, "WheelDown" => MouseButton.WheelDown, _ => MouseButton.None,
+            };
+            return b == MouseButton.None ? null : new InputEventMouseButton { ButtonIndex = b };
+        }
+
+        return Enum.TryParse(key, out Key k) && k != Key.None ? new InputEventKey { PhysicalKeycode = k } : null;
+    }
+
+    private static void Set(string action, IEnumerable<string> keys)
+    {
+        if (!InputMap.HasAction(action)) InputMap.AddAction(action);
+        InputMap.ActionEraseEvents(action);
+        foreach (string key in keys)
+            if (EventFor(key) is { } e)
+                InputMap.ActionAddEvent(action, e);
     }
 }

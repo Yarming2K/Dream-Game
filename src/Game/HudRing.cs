@@ -447,7 +447,7 @@ public partial class HudRing : Control
         if (v.Guns.Count > 0)
         {
             Sep();
-            parts.Add(((v.SelectedAmmo switch { AmmoType.HE => "HE", AmmoType.Flak => "FLAK", _ => "AP" }) + " [Q]", GlassStyle.Amber));
+            parts.Add(((v.SelectedAmmo switch { AmmoType.HE => "HE", AmmoType.Flak => "FLAK", _ => "AP" }) + $" [{GameInput.Label("toggle_ammo")}]", GlassStyle.Amber));
         }
 
         if (v.Analysis.Missiles.Count > 0)
@@ -472,7 +472,7 @@ public partial class HudRing : Control
         if (_smokeTotal > 0)
         {
             Sep();
-            parts.Add(($"SMK [Z] {_smokeReady}", _smokeReady > 0 ? Ink : GlassStyle.Off));
+            parts.Add(($"SMK [{GameInput.Label("smoke")}] {_smokeReady}", _smokeReady > 0 ? Ink : GlassStyle.Off));
         }
 
         float y = _c.Y + _r + 44f * _s;
@@ -502,8 +502,8 @@ public partial class HudRing : Control
         var sys = new List<string>();
         if (v.HasRetractingGear && v.GearDown && !v.OnGround) sys.Add("GEAR DOWN");
         if (v.HasBayDoors && v.BayOpen) sys.Add("BAY OPEN [X]");
-        if (v.HasLights && v.LightsOn) sys.Add("LIGHTS [H]");
-        if (v.HasBlade && v.BladeDown) sys.Add("BLADE DOWN [K]");
+        if (v.HasLights && v.LightsOn) sys.Add($"LIGHTS [{GameInput.Label("lights")}]");
+        if (v.HasBlade && v.BladeDown) sys.Add($"BLADE DOWN [{GameInput.Label("blade")}]");
         if (v.HasVectoring && v.IsAir) sys.Add("VECTORING");
         if (v.Seats.Any(s => s.Role == SeatRole.Gunner))
         {

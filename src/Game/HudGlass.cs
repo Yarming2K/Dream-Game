@@ -386,7 +386,7 @@ public partial class HudGlass : Control
         VehicleBody v = _f.Vehicle;
         string ammo = v.SelectedAmmo switch { AmmoType.HE => "HE", AmmoType.Flak => "FLAK", _ => "AP" };
         GlassStyle.Caption(c, new Vector2(16, 24), "WEAPONS");
-        if (v.Guns.Count > 0) GlassStyle.Caption(c, new Vector2(140, 24), $"{ammo}  [Q]", GlassStyle.Amber, 11, HorizontalAlignment.Right, 84);
+        if (v.Guns.Count > 0) GlassStyle.Caption(c, new Vector2(140, 24), $"{ammo}  [{GameInput.Label("toggle_ammo")}]", GlassStyle.Amber, 11, HorizontalAlignment.Right, 84);
         var rows = new List<(string name, string count, float bar, Color barColor, bool sel)>();
         foreach (IGrouping<string, VehicleBody.GunRt> group in v.Guns.GroupBy(g => g.Label))
         {
@@ -437,7 +437,7 @@ public partial class HudGlass : Control
         if (v.HasRetractingGear) list.Add((v.GearDown ? "GEAR DOWN" : "GEAR UP", v.GearDown ? GlassStyle.Amber : GlassStyle.Cyan, "AUTO"));
         if (v.HasVectoring) list.Add(("VECTORING", GlassStyle.Amber, "AUTO"));
         if (v.HasBayDoors) list.Add((v.BayOpen ? "BAY OPEN" : "BAY SHUT", v.BayOpen ? GlassStyle.Amber : GlassStyle.Cyan, "X"));
-        if (v.HasLights) list.Add((v.LightsOn ? "LIGHTS ON" : "LIGHTS OFF", v.LightsOn ? GlassStyle.Amber : GlassStyle.Off, "H"));
+        if (v.HasLights) list.Add((v.LightsOn ? "LIGHTS ON" : "LIGHTS OFF", v.LightsOn ? GlassStyle.Amber : GlassStyle.Off, GameInput.Label("lights")));
         if (_smokeTotal > 0) list.Add(($"SMOKE {_smokeReady}", _smokeReady > 0 ? GlassStyle.Cyan : GlassStyle.Off, "Z"));
         if (_decoyTotal > 0) list.Add(($"FLARES {_decoyReady}", _decoyReady > 0 ? GlassStyle.Cyan : GlassStyle.Off, "AUTO"));
         if (v.HasBlade) list.Add((v.BladeDown ? "BLADE DOWN" : "BLADE UP", v.BladeDown ? GlassStyle.Amber : GlassStyle.Cyan, "K"));

@@ -79,7 +79,7 @@ public partial class TestRange : Node3D
     private bool _chasing;
 
     private bool FlyingDirect => _directFlight && Mounted && _mount.PlayerSeat?.Role == SeatRole.Driver && _mount.FlightMode == MobilityMode.Plane && !_remote;
-    private bool FreeLook => Input.IsActionPressed("dive");
+    private bool FreeLook => Input.IsActionPressed("free_look");
     private float _dist = 13f;
     private Vector3 _follow;
     private VehicleBody _camFor;
@@ -257,6 +257,7 @@ public partial class TestRange : Node3D
 
     public override void _ExitTree()
     {
+        GameInput.ApplyDesign(null);
         WorldQuery.Reset();
         CommandLog.Posted -= OnReport;
     }
@@ -609,6 +610,20 @@ public partial class TestRange : Node3D
     // ---------- Getting in and out ----------
 
     private bool Mounted => _mount != null && IsInstanceValid(_mount) && _mount.IsInsideTree();
+
+    /// <summary>The design whose keys are in place (null: the game's), so they change only when you change seats.</summary>
+    private VehicleBody _keysFor;
+    private bool _keysSet;
+
+    /// <summary>Puts the keys of the design you're in in place (the game's when you're on foot).</summary>
+    private void KeepKeys()
+    {
+        VehicleBody now = Mounted ? _mount : null;
+        if (_keysSet && now == _keysFor) return;
+        _keysFor = now;
+        _keysSet = true;
+        GameInput.ApplyDesign(now?.Blueprint);
+    }
 
     private void EnterVehicle(VehicleBody v, SeatRole? role, SeatRt exact = null)
     {
@@ -983,6 +998,7 @@ public partial class TestRange : Node3D
     public override void _Process(double delta)
     {
         float dt = (float)delta;
+        KeepKeys();
         if (Bench.Active) BenchTick(dt);
         PlanProcess(dt);
         if (Mounted)
@@ -1168,6 +1184,15 @@ public partial class TestRange : Node3D
             return;
         }
 
+        // The camera's keys: the wheel and the right button, unless the design put them elsewhere.
+        if (Mounted)
+        {
+            float far = Mathf.Max(60f, _mount.Radius * 2.5f);
+            if (e.IsActionPressed("camera_closer")) _dist = Mathf.Clamp(_dist * 0.9f, 5f, far);
+            if (e.IsActionPressed("camera_further")) _dist = Mathf.Clamp(_dist * 1.1f, 5f, far);
+            if (e.IsAction("zoom") && !e.IsEcho()) _zoom = e.IsPressed() && captured;
+        }
+
         if (e is InputEventMouseButton mb)
         {
             if (!captured && mb.Pressed && mb.ButtonIndex == MouseButton.Left)
@@ -1185,11 +1210,6 @@ public partial class TestRange : Node3D
                 return;
             }
 
-            if (!Mounted) return;
-            float far = Mathf.Max(60f, _mount.Radius * 2.5f);
-            if (mb.ButtonIndex == MouseButton.WheelUp && mb.Pressed) _dist = Mathf.Clamp(_dist * 0.9f, 5f, far);
-            if (mb.ButtonIndex == MouseButton.WheelDown && mb.Pressed) _dist = Mathf.Clamp(_dist * 1.1f, 5f, far);
-            if (mb.ButtonIndex == MouseButton.Right) _zoom = mb.Pressed && captured;
             return;
         }
 
@@ -1234,7 +1254,9 @@ public partial class TestRange : Node3D
 
         if (Mounted && e is InputEventKey { Pressed: true, Echo: false } k)
         {
-            if (k.PhysicalKeycode == Key.Key1) TrySwitchSeat(SeatRole.Driver);
+            // (Unless the design took the key for one of its own controls.)
+            if (GameInput.TakenByDesign(k.PhysicalKeycode)) { }
+            else if (k.PhysicalKeycode == Key.Key1) TrySwitchSeat(SeatRole.Driver);
             else if (k.PhysicalKeycode == Key.Key2) TrySwitchSeat(SeatRole.Gunner);
             else if (k.PhysicalKeycode == Key.Key3) TrySwitchSeat(SeatRole.Commander);
         }
@@ -1853,7 +1875,7 @@ public partial class TestRange : Node3D
         _directFlight = !_directFlight;
         _stick = Vector2.Zero;
         Big(_directFlight
-            ? "Direct flight: the mouse is the stick, A / D the rudder, hold C to look round"
+            ? $"Direct flight: the mouse is the stick, {GameInput.Label("steer_left")} and {GameInput.Label("steer_right")} the rudder, hold {GameInput.Label("free_look")} to look round"
             : "Instructor: the plane flies where you look");
     }
 
