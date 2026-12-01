@@ -1,0 +1,535 @@
+diff --git a/src/Core/BlockModels.cs b/src/Core/BlockModels.cs
+index 1b1bfab..1b95255 100644
+--- a/src/Core/BlockModels.cs
++++ b/src/Core/BlockModels.cs
+@@ -535,6 +535,161 @@ public static class BlockModels
+                 k.Glow(new Vector3(0.12f, 0.035f, 0.02f), Cyan, 1.5f, new Vector3(0, 0.33f, -0.155f));
+                 break;
+ 
++            case BlockKind.Hinge:
++            {
++                // A knuckle hinge: a bolted base with two outer knuckles on cheeks (the right one inside the drive's
++                // housing), the pin across the middle, and on the moving node the middle knuckle and the top plate that
++                // carries what's built on it.
++                k.Bevel(new Vector3(0.48f, 0.05f, 0.38f), Paint.SelfDark, new Vector3(0, -0.225f, 0), 0.012f);
++                foreach (float x in new[] { -0.17f, 0.17f })
++                    foreach (float z in new[] { -0.14f, 0.14f })
++                        k.Cyl(0.017f, 0.02f, Paint.Steel, new Vector3(x, -0.19f, z), sides: 6);
++                foreach (float x in new[] { -0.19f, 0.19f })
++                {
++                    k.Bevel(new Vector3(0.09f, 0.2f, 0.17f), Paint.Self, new Vector3(x, -0.11f, 0), 0.015f);
++                    k.Cyl(0.085f, 0.09f, Paint.Self, new Vector3(x, 0, 0), AlongX, sides: 22);
++                }
++
++                k.Cyl(0.105f, 0.055f, Paint.SelfDark, new Vector3(0.21f, 0, 0), AlongX, sides: 22);
++                k.Rod(new Vector3(0.225f, -0.06f, 0.09f), new Vector3(0.225f, -0.19f, 0.15f), 0.012f, Paint.Dark, 6);
++                k.Cyl(0.032f, 0.5f, Paint.Steel, Vector3.Zero, AlongX, sides: 12);
++                foreach (float x in new[] { -0.243f, 0.243f }) k.Cyl(0.045f, 0.014f, Paint.Steel, new Vector3(x, 0, 0), AlongX, sides: 6);
++                k.Node = k.AddNode(MotionSpec.Node, Vector3.Zero);
++                k.Cyl(0.085f, 0.27f, Paint.Self, Vector3.Zero, AlongX, sides: 22);
++                k.Bevel(new Vector3(0.24f, 0.19f, 0.17f), Paint.Self, new Vector3(0, 0.11f, 0), 0.015f);
++                k.Bevel(new Vector3(0.48f, 0.05f, 0.48f), Paint.SelfDark, new Vector3(0, 0.225f, 0), 0.012f);
++                foreach (float x in new[] { -0.19f, 0.19f })
++                    foreach (float z in new[] { -0.19f, 0.19f })
++                        k.Cyl(0.017f, 0.02f, Paint.Steel, new Vector3(x, 0.255f, z), sides: 6);
++                k.Node = -1;
++                break;
++            }
++
++            case BlockKind.Piston:
++            {
++                // The barrel on its flange with its oil line, then telescoping tubes inside it, each on a node of its own
++                // (each slides out its share of the stroke), and the chromed rod and the top plate on the moving node.
++                k.Bevel(new Vector3(0.46f, 0.05f, 0.46f), Paint.SelfDark, new Vector3(0, -0.225f, 0), 0.012f);
++                k.Cyl(0.175f, 0.4f, Paint.Self, Vector3.Zero, sides: 28);
++                foreach (float y in new[] { -0.17f, 0.185f }) k.Torus(0.175f, 0.016f, Paint.SelfDark, new Vector3(0, y, 0));
++                k.Cyl(0.03f, 0.07f, Paint.Steel, new Vector3(0.19f, -0.12f, 0), AlongX, sides: 8);
++                k.Rod(new Vector3(0.215f, -0.12f, 0), new Vector3(0.215f, -0.19f, 0.15f), 0.012f, Paint.Dark, 6);
++                int stages = def.Motion?.Stages ?? 2;
++                for (int i = 1; i <= stages; i++)
++                {
++                    k.Node = k.AddNode("Stage" + i, Vector3.Zero);
++                    float r = 0.175f - 0.035f * i;
++                    k.Cyl(r, 0.38f, Paint.Self, Vector3.Zero, sides: 24);
++                    k.Cyl(r + 0.012f, 0.025f, Paint.Steel, new Vector3(0, 0.19f, 0), sides: 24);
++                }
++
++                k.Node = k.AddNode(MotionSpec.Node, Vector3.Zero);
++                k.Cyl(0.068f, 0.38f, Paint.Steel, new Vector3(0, 0.01f, 0), sides: 18);
++                k.Bevel(new Vector3(0.46f, 0.05f, 0.46f), Paint.SelfDark, new Vector3(0, 0.225f, 0), 0.012f);
++                foreach (float x in new[] { -0.18f, 0.18f })
++                    foreach (float z in new[] { -0.18f, 0.18f })
++                        k.Cyl(0.017f, 0.02f, Paint.Steel, new Vector3(x, 0.255f, z), sides: 6);
++                k.Node = -1;
++                break;
++            }
++
++            case BlockKind.Turntable:
++            {
++                // A geared slewing ring on a base, its drive motor in one corner, and on the moving node the bearing's
++                // turning race, a column and the top plate, with a red mark on its front edge to see it turn.
++                k.Bevel(new Vector3(0.48f, 0.08f, 0.48f), Paint.SelfDark, new Vector3(0, -0.21f, 0), 0.012f);
++                k.Cyl(0.212f, 0.1f, Paint.Self, new Vector3(0, -0.12f, 0), sides: 32);
++                for (int i = 0; i < 28; i++)
++                {
++                    float a = i * MathF.Tau / 28;
++                    k.Box(new Vector3(0.024f, 0.055f, 0.026f), Paint.Steel, new Vector3(MathF.Sin(a) * 0.222f, -0.115f, MathF.Cos(a) * 0.222f), Rot(Vector3.UnitY, a));
++                }
++
++                k.Cyl(0.05f, 0.1f, Paint.SelfDark, new Vector3(0.19f, -0.12f, 0.19f), sides: 16);
++                k.Cyl(0.032f, 0.012f, Paint.Steel, new Vector3(0.19f, -0.064f, 0.19f), sides: 8);
++                k.Node = k.AddNode(MotionSpec.Node, Vector3.Zero);
++                k.Cyl(0.224f, 0.05f, Paint.Steel, new Vector3(0, -0.045f, 0), sides: 40);
++                k.Cyl(0.13f, 0.18f, Paint.Self, new Vector3(0, 0.09f, 0), sides: 24);
++                k.Bevel(new Vector3(0.46f, 0.05f, 0.46f), Paint.SelfDark, new Vector3(0, 0.225f, 0), 0.012f);
++                k.Box(new Vector3(0.04f, 0.012f, 0.13f), Paint.Red, new Vector3(0, 0.255f, -0.155f));
++                k.Node = -1;
++                break;
++            }
++
++            case BlockKind.Winch:
++            {
++                // A drum of wire rope between two side frames on a base, its motor underneath and the gearbox by the
++                // right frame; the cable leaves between two fairlead rollers at the bottom front. The drum (with marks on
++                // its flanges to see it turn) is on the "Drum" node.
++                k.Bevel(new Vector3(0.48f, 0.05f, 0.46f), Paint.SelfDark, new Vector3(0, -0.225f, 0), 0.012f);
++                foreach (float x in new[] { -0.215f, 0.215f })
++                    k.Bevel(new Vector3(0.04f, 0.4f, 0.42f), Paint.Self, new Vector3(x, -0.02f, 0), 0.01f);
++                k.Cyl(0.018f, 0.39f, Paint.Steel, new Vector3(0, 0.16f, 0.17f), AlongX, sides: 8);
++                k.Cyl(0.06f, 0.3f, Paint.SelfDark, new Vector3(-0.02f, -0.15f, 0.12f), AlongX, sides: 16);
++                k.Bevel(new Vector3(0.06f, 0.17f, 0.17f), Paint.SelfDark, new Vector3(0.165f, -0.1f, 0.08f), 0.01f);
++                foreach (float z in new[] { -0.2f, -0.13f }) k.Cyl(0.022f, 0.3f, Paint.Steel, new Vector3(0, -0.175f, z), AlongX, sides: 10);
++                k.Node = k.AddNode("Drum", new Vector3(0, 0.02f, -0.02f));
++                k.Cyl(0.11f, 0.34f, Paint.Dark, Vector3.Zero, AlongX, sides: 24);
++                for (int i = 0; i < 7; i++) k.Torus(0.12f, 0.013f, Paint.Steel, new Vector3(-0.15f + i * 0.05f, 0, 0), AlongX);
++                foreach (float x in new[] { -0.183f, 0.183f })
++                {
++                    k.Cyl(0.17f, 0.02f, Paint.SelfDark, new Vector3(x, 0, 0), AlongX, sides: 28);
++                    k.Box(new Vector3(0.012f, 0.12f, 0.03f), Paint.Steel, new Vector3(x * 1.07f, 0.09f, 0));
++                }
++
++                k.Node = -1;
++                break;
++            }
++
++            case BlockKind.Pulley:
++            {
++                // Hung from its top: a mounting plate, a strap down each side to round cheek plates, the axle with its
++                // nuts, and the grooved sheave (spoked, to see it turn) on the "Sheave" node. The cable drops from its front.
++                k.Bevel(new Vector3(0.48f, 0.05f, 0.48f), Paint.SelfDark, new Vector3(0, 0.225f, 0), 0.012f);
++                foreach (float x in new[] { -0.085f, 0.085f })
++                {
++                    k.Bevel(new Vector3(0.035f, 0.2f, 0.14f), Paint.Self, new Vector3(x, 0.11f, 0), 0.01f);
++                    k.Cyl(0.19f, 0.035f, Paint.Self, new Vector3(x, -0.03f, 0), AlongX, sides: 32);
++                }
++
++                k.Cyl(0.03f, 0.25f, Paint.Steel, new Vector3(0, -0.03f, 0), AlongX, sides: 10);
++                foreach (float x in new[] { -0.118f, 0.118f }) k.Cyl(0.042f, 0.014f, Paint.Steel, new Vector3(x, -0.03f, 0), AlongX, sides: 6);
++                k.Node = k.AddNode("Sheave", new Vector3(0, -0.03f, 0));
++                k.Cyl(0.15f, 0.07f, Paint.Steel, Vector3.Zero, AlongX, sides: 28);
++                k.Torus(0.152f, 0.02f, Paint.Dark, Vector3.Zero, AlongX);
++                for (int i = 0; i < 3; i++)
++                    k.Box(new Vector3(0.076f, 0.028f, 0.23f), Paint.SelfDark, Vector3.Zero, Rot(Vector3.UnitX, i * MathF.PI / 3));
++                k.Node = -1;
++                break;
++            }
++
++            case BlockKind.CargoHook:
++            {
++                // A swivel eye for the cable, a weighted ball with a black band, the shank, and a forged hook bent round
++                // (rod segments with rounded joints, thinning to the tip) with its spring latch.
++                k.Torus(0.045f, 0.014f, Paint.Steel, new Vector3(0, 0.205f, 0), AlongZ);
++                k.Cyl(0.028f, 0.05f, Paint.Steel, new Vector3(0, 0.155f, 0), sides: 10);
++                k.Sphere(0.105f, Paint.Self, new Vector3(0, 0.05f, 0));
++                k.Cyl(0.107f, 0.026f, Paint.Dark, new Vector3(0, 0.05f, 0), sides: 28);
++                k.Cyl(0.034f, 0.1f, Paint.Steel, new Vector3(0, -0.085f, 0), sides: 12);
++                var c = new Vector3(0, -0.185f, 0);
++                const float rr = 0.065f;
++                Vector3 prev = c + new Vector3(0, rr, 0);
++                k.Sphere(0.034f, Paint.Steel, prev);
++                for (int i = 1; i <= 14; i++)
++                {
++                    float a = MathF.PI / 2 + i * (MathF.PI * 5f / 3f) / 14;
++                    Vector3 p = c + new Vector3(MathF.Cos(a) * rr, MathF.Sin(a) * rr, 0);
++                    float r = 0.034f - i * 0.0013f;
++                    k.Rod(prev, p, r, Paint.Steel, 12);
++                    k.Sphere(r, Paint.Steel, p);
++                    prev = p;
++                }
++
++                k.Rod(new Vector3(0.006f, -0.13f, 0), prev + new Vector3(-0.006f, 0.008f, 0), 0.006f, Paint.Steel, 6);
++                break;
++            }
++
+             case BlockKind.TurretRing:
+                 k.Cyl(0.25f, Full, Paint.Self, Vector3.Zero, sides: 28);
+                 k.Torus(0.215f, 0.022f, Paint.Steel, new Vector3(0, 0.235f, 0));
+@@ -2265,6 +2420,147 @@ public static class BlockModels
+                 ShipFittingBig(k, def, ext);
+                 break;
+ 
++            case BlockKind.Hinge:
++            {
++                // A metre-wide hinge: a bolted base, cheeks under a middle knuckle and the two hydraulic drives at the
++                // ends, the pin through them all, and on the moving node two knuckles with their lugs and the top plate.
++                float hx = ext.X * 0.5f;
++                k.Bevel(new Vector3(ext.X - 0.02f, 0.06f, 0.38f), Paint.SelfDark, new Vector3(0, -0.22f, 0), 0.015f);
++                foreach (float x in new[] { -0.4f, 0f, 0.4f })
++                    k.Bevel(new Vector3(x == 0 ? 0.13f : 0.15f, 0.2f, 0.2f), Paint.Self, new Vector3(x, -0.11f, 0), 0.015f);
++                k.Cyl(0.1f, 0.14f, Paint.Self, Vector3.Zero, AlongX, sides: 24);
++                foreach (int sx in new[] { -1, 1 })
++                {
++                    float x = sx * (hx - 0.085f);
++                    k.Cyl(0.135f, 0.15f, Paint.SelfDark, new Vector3(x, 0, 0), AlongX, sides: 28);
++                    k.Torus(0.13f, 0.014f, Paint.Steel, new Vector3(x - sx * 0.07f, 0, 0), AlongX);
++                    for (int i = 0; i < 8; i++)
++                    {
++                        float a = i * MathF.Tau / 8;
++                        k.Cyl(0.014f, 0.02f, Paint.Steel, new Vector3(x + sx * 0.076f, MathF.Sin(a) * 0.1f, MathF.Cos(a) * 0.1f), AlongX, sides: 6);
++                    }
++
++                    k.Rod(new Vector3(x, -0.08f, 0.11f), new Vector3(x - sx * 0.08f, -0.19f, 0.17f), 0.016f, Paint.Dark, 6);
++                }
++
++                k.Cyl(0.045f, ext.X - 0.02f, Paint.Steel, Vector3.Zero, AlongX, sides: 14);
++                k.Node = k.AddNode(MotionSpec.Node, Vector3.Zero);
++                foreach (float x in new[] { -0.2f, 0.2f })
++                {
++                    k.Cyl(0.1f, 0.22f, Paint.Self, new Vector3(x, 0, 0), AlongX, sides: 24);
++                    k.Bevel(new Vector3(0.2f, 0.19f, 0.19f), Paint.Self, new Vector3(x, 0.11f, 0), 0.015f);
++                }
++
++                k.Bevel(new Vector3(ext.X - 0.02f, 0.06f, 0.48f), Paint.SelfDark, new Vector3(0, 0.22f, 0), 0.015f);
++                k.Box(new Vector3(ext.X - 0.1f, 0.03f, 0.04f), Paint.SelfDark, new Vector3(0, 0.18f, 0.12f));
++                k.Node = -1;
++                break;
++            }
++
++            case BlockKind.Piston:
++            {
++                // A big ram: a gusseted base, the barrel with its rings and oil lines, the telescoping tubes (each on its own
++                // node), and the chromed rod with the top plate on the moving node.
++                float half = ext.Y * 0.5f, r0 = MathF.Min(ext.X, ext.Z) * 0.38f, len = ext.Y * 0.84f;
++                k.Bevel(new Vector3(ext.X - 0.02f, 0.08f, ext.Z - 0.02f), Paint.SelfDark, new Vector3(0, -half + 0.04f, 0), 0.02f);
++                for (int i = 0; i < 4; i++)
++                {
++                    float a = i * MathF.PI / 2 + MathF.PI / 4;
++                    k.Box(new Vector3(0.04f, 0.2f, 0.22f), Paint.Self, new Vector3(MathF.Sin(a) * (r0 + 0.1f), -half + 0.18f, MathF.Cos(a) * (r0 + 0.1f)), Rot(Vector3.UnitY, a));
++                }
++
++                k.Cyl(r0, len, Paint.Self, new Vector3(0, -half + 0.08f + len * 0.5f, 0), sides: 40);
++                float top = -half + 0.08f + len;
++                foreach (float y in new[] { -half + 0.14f, top - 0.03f }) k.Torus(r0, 0.024f, Paint.SelfDark, new Vector3(0, y, 0));
++                foreach (int sx in new[] { -1, 1 })
++                {
++                    k.Cyl(0.04f, 0.09f, Paint.Steel, new Vector3(sx * (r0 + 0.03f), -half + 0.3f, 0), AlongX, sides: 8);
++                    k.Rod(new Vector3(sx * (r0 + 0.07f), -half + 0.3f, 0), new Vector3(sx * (r0 + 0.07f), -half + 0.09f, 0.3f), 0.02f, Paint.Dark, 6);
++                }
++
++                int stages = def.Motion?.Stages ?? 3;
++                float tube = len - 0.02f;
++                for (int i = 1; i <= stages; i++)
++                {
++                    k.Node = k.AddNode("Stage" + i, Vector3.Zero);
++                    float r = r0 - (r0 - 0.16f) * i / (stages + 1f);
++                    k.Cyl(r, tube, Paint.Self, new Vector3(0, top - tube * 0.5f, 0), sides: 36);
++                    k.Cyl(r + 0.015f, 0.04f, Paint.Steel, new Vector3(0, top - 0.01f, 0), sides: 36);
++                }
++
++                k.Node = k.AddNode(MotionSpec.Node, Vector3.Zero);
++                k.Cyl(0.16f, tube, Paint.Steel, new Vector3(0, top - tube * 0.5f + 0.02f, 0), sides: 28);
++                k.Bevel(new Vector3(ext.X - 0.02f, 0.08f, ext.Z - 0.02f), Paint.SelfDark, new Vector3(0, half - 0.04f, 0), 0.02f);
++                k.Bolts(12, 0.36f, half + 0.005f, 0.022f, 0.02f, Paint.Steel);
++                k.Node = -1;
++                break;
++            }
++
++            case BlockKind.LiftRail:
++            {
++                // A guide column: a back plate (built against a wall at the back), two steel rails and a toothed rack
++                // between them, red end stops; on the moving node the carriage with its guide shoes and drive motor, and
++                // the face plate (the front) that carries the platform.
++                float half = ext.Y * 0.5f;
++                k.Bevel(new Vector3(0.46f, ext.Y - 0.02f, 0.06f), Paint.SelfDark, new Vector3(0, 0, 0.215f), 0.012f);
++                foreach (float x in new[] { -0.16f, 0.16f })
++                {
++                    k.Box(new Vector3(0.04f, ext.Y - 0.02f, 0.12f), Paint.Steel, new Vector3(x, 0, 0.13f));
++                    k.Box(new Vector3(0.1f, ext.Y - 0.02f, 0.02f), Paint.Steel, new Vector3(x, 0, 0.07f));
++                }
++
++                k.Box(new Vector3(0.06f, ext.Y - 0.02f, 0.04f), Paint.SelfDark, new Vector3(0, 0, 0.165f));
++                for (float y = -half + 0.05f; y < half - 0.02f; y += 0.08f)
++                    k.Box(new Vector3(0.07f, 0.03f, 0.03f), Paint.Steel, new Vector3(0, y, 0.135f));
++                foreach (int sy in new[] { -1, 1 })
++                    k.Bevel(new Vector3(0.44f, 0.04f, 0.1f), Paint.Red, new Vector3(0, sy * (half - 0.03f), 0.13f), 0.008f);
++                k.Node = k.AddNode(MotionSpec.Node, new Vector3(0, -half + 0.05f + 0.23f, 0));
++                k.Bevel(new Vector3(0.44f, 0.44f, 0.15f), Paint.Self, new Vector3(0, 0, -0.07f), 0.02f);
++                foreach (float x in new[] { -0.16f, 0.16f })
++                    foreach (float y in new[] { -0.15f, 0.15f })
++                        k.Bevel(new Vector3(0.12f, 0.1f, 0.06f), Paint.SelfDark, new Vector3(x, y, 0.035f), 0.01f);
++                k.Cyl(0.07f, 0.1f, Paint.SelfDark, new Vector3(0, 0.1f, 0.02f), AlongZ, sides: 18);
++                k.Bevel(new Vector3(0.48f, 0.46f, 0.04f), Paint.SelfDark, new Vector3(0, 0, -0.23f), 0.01f);
++                k.Node = -1;
++                break;
++            }
++
++            case BlockKind.Turntable:
++            {
++                // A big geared slewing ring with two drives, and on the moving node the bearing's race, a column with
++                // ribs, and the top plate with a red mark on its front edge.
++                float r = MathF.Min(ext.X, ext.Z) * 0.455f;
++                k.Bevel(new Vector3(ext.X - 0.04f, 0.08f, ext.Z - 0.04f), Paint.SelfDark, new Vector3(0, -0.21f, 0), 0.02f);
++                k.Cyl(r, 0.1f, Paint.Self, new Vector3(0, -0.12f, 0), sides: 56);
++                int teeth = 64;
++                for (int i = 0; i < teeth; i++)
++                {
++                    float a = i * MathF.Tau / teeth;
++                    k.Box(new Vector3(0.035f, 0.055f, 0.03f), Paint.Steel, new Vector3(MathF.Sin(a) * (r + 0.012f), -0.115f, MathF.Cos(a) * (r + 0.012f)), Rot(Vector3.UnitY, a));
++                }
++
++                foreach (int s in new[] { -1, 1 })
++                {
++                    var at = new Vector3(s * (r + 0.07f) * 0.7071f, -0.12f, s * (r + 0.07f) * 0.7071f);
++                    k.Cyl(0.085f, 0.1f, Paint.SelfDark, at, sides: 18);
++                    k.Cyl(0.05f, 0.014f, Paint.Steel, at + new Vector3(0, 0.057f, 0), sides: 8);
++                }
++
++                k.Node = k.AddNode(MotionSpec.Node, Vector3.Zero);
++                k.Cyl(r + 0.01f, 0.05f, Paint.Steel, new Vector3(0, -0.045f, 0), sides: 64);
++                k.Cyl(r * 0.55f, 0.18f, Paint.Self, new Vector3(0, 0.09f, 0), sides: 40);
++                for (int i = 0; i < 8; i++)
++                {
++                    float a = i * MathF.Tau / 8;
++                    k.Box(new Vector3(0.04f, 0.18f, r * 0.42f), Paint.Self, new Vector3(MathF.Sin(a) * r * 0.74f, 0.09f, MathF.Cos(a) * r * 0.74f), Rot(Vector3.UnitY, a));
++                }
++
++                k.Bevel(new Vector3(ext.X - 0.04f, 0.05f, ext.Z - 0.04f), Paint.SelfDark, new Vector3(0, 0.225f, 0), 0.015f);
++                k.Box(new Vector3(0.06f, 0.012f, 0.28f), Paint.Red, new Vector3(0, 0.255f, -ext.Z * 0.5f + 0.18f));
++                k.Node = -1;
++                break;
++            }
++
+             case BlockKind.Catapult:
+             {
+                 // Deck plating with the track's slot down the middle, steel lips either side of it, and the shuttle
+diff --git a/src/Core/Blocks.cs b/src/Core/Blocks.cs
+index cc9f02a..e203109 100644
+--- a/src/Core/Blocks.cs
++++ b/src/Core/Blocks.cs
+@@ -122,6 +122,29 @@ public enum BlockKind
+ 
+     /// <summary>An arresting cable across a flight deck: a row of them across a runway zone's floor catches aircraft landing.</summary>
+     ArrestingWire,
++
++    // Moving parts (see MotionSpec): everything built on the moving face moves with it as one stiff section.
++
++    /// <summary>Swings what's built on its top face round the pin through its middle.</summary>
++    Hinge,
++
++    /// <summary>Pushes what's built on its top face straight out, in telescoping stages.</summary>
++    Piston,
++
++    /// <summary>A guide column with a carriage that climbs it: what's built on the carriage's face rides up and down. Rows stack.</summary>
++    LiftRail,
++
++    /// <summary>Turns what's built on its top round.</summary>
++    Turntable,
++
++    /// <summary>A cable drum: pays cable out to a cargo hook, over a pulley head if there's one on the same section.</summary>
++    Winch,
++
++    /// <summary>A sheave the winch's cable runs over and drops from: the tip of a crane's boom.</summary>
++    Pulley,
++
++    /// <summary>The cable's end: lowered onto something loose, it picks it up.</summary>
++    CargoHook,
+ }
+ 
+ /// <summary>What a vertical launch cell holds.</summary>
+@@ -292,6 +315,9 @@ public sealed class BlockDef
+     public float FuelL;
+     public float WheelRadiusM;
+     public BreechSpec Breech;
++
++    /// <summary>Moving parts: how it moves what's built on it.</summary>
++    public MotionSpec Motion;
+     public AmmoType Ammo;
+     public int AmmoUnits;
+ 
+@@ -408,7 +434,7 @@ public sealed class BlockDef
+ 
+ public static class BlockCatalog
+ {
+-    public static readonly string[] Categories = { "Structure", "Mobility", "Sea", "Air", "Control", "Weapons", "Ammo", "Power", "Interior", "Details" };
++    public static readonly string[] Categories = { "Structure", "Mobility", "Sea", "Air", "Control", "Moving", "Weapons", "Ammo", "Power", "Interior", "Details" };
+ 
+     public static readonly BreechSpec Light37 = new()
+     {
+@@ -1817,6 +1843,86 @@ public static class BlockCatalog
+             MassKg = 25, Hp = 25, ArmorMm = 3, HasCollider = false, Watertight = false, Displacement = 0f,
+             ColorR = 0.28f, ColorG = 0.3f, ColorB = 0.22f, Metallic = 0.5f, Roughness = 0.6f,
+         },
++
++        // Moving parts: hinges, pistons and rams, lift rails, turntables, and a crane's winch, pulley head and hook.
++        new BlockDef
++        {
++            Id = "hinge", Name = "Hinge", Category = "Moving", Kind = BlockKind.Hinge,
++            Motion = new MotionSpec { Kind = MotionKind.Swing, Min = -90, Max = 90, Speed = 60, LoadKg = 2000 },
++            Description = "A powered knuckle hinge. Everything built on its top face swings round the pin through its middle, up to 90° " +
++                          "either way: hatches, doors, canopy lids, small ramps. Point the top at what should swing; the pin runs across it.",
++            MassKg = 60, Hp = 120, ArmorMm = 20, ColorR = 0.52f, ColorG = 0.55f, ColorB = 0.54f, Metallic = 0.55f, Roughness = 0.45f,
++        },
++        new BlockDef
++        {
++            Id = "hinge_heavy", Name = "Heavy Hinge (2×1×1)", Category = "Moving", Kind = BlockKind.Hinge, Size = new Int3(2, 1, 1),
++            Motion = new MotionSpec { Kind = MotionKind.Swing, Min = -90, Max = 90, Speed = 20, LoadKg = 40000 },
++            Description = "A metre-wide hinge with a hydraulic drive at each end, for heavy sections: landing ramps, drawbridges, " +
++                          "folding wings, a crane's boom. Swings up to 90° either way.",
++            MassKg = 600, Hp = 400, ArmorMm = 30, ColorR = 0.52f, ColorG = 0.55f, ColorB = 0.54f, Metallic = 0.55f, Roughness = 0.45f,
++        },
++        new BlockDef
++        {
++            Id = "piston", Name = "Piston", Category = "Moving", Kind = BlockKind.Piston,
++            Motion = new MotionSpec { Kind = MotionKind.Slide, Min = 0, Max = 1f, Speed = 0.5f, LoadKg = 3000, Stages = 2 },
++            Description = "A three-stage hydraulic cylinder: pushes what's built on its top face straight out by up to 1 m. " +
++                          "Raising masts and antennas, pushing hatches open, small lifts.",
++            MassKg = 90, Hp = 120, ArmorMm = 20, ColorR = 0.52f, ColorG = 0.55f, ColorB = 0.54f, Metallic = 0.55f, Roughness = 0.45f,
++        },
++        new BlockDef
++        {
++            Id = "ram_heavy", Name = "Heavy Ram (2×2×2)", Category = "Moving", Kind = BlockKind.Piston, Size = new Int3(2, 2, 2),
++            Motion = new MotionSpec { Kind = MotionKind.Slide, Min = 0, Max = 3f, Speed = 0.4f, LoadKg = 60000, Stages = 3 },
++            Description = "A big telescoping ram: pushes what's built on its top straight out by up to 3 m, in four stages. Several " +
++                          "under one platform lift a tank, or a jet on a carrier's lift.",
++            MassKg = 1500, Hp = 600, ArmorMm = 40, ColorR = 0.52f, ColorG = 0.55f, ColorB = 0.54f, Metallic = 0.55f, Roughness = 0.45f,
++        },
++        new BlockDef
++        {
++            Id = "lift_rail", Name = "Lift Rail (1×4×1)", Category = "Moving", Kind = BlockKind.LiftRail, Size = new Int3(1, 4, 1),
++            Motion = new MotionSpec { Kind = MotionKind.Slide, Min = 0, Max = 1.45f, Speed = 1f, LoadKg = 20000 },
++            Description = "A 2 m guide column with a carriage that climbs it on a toothed rack. What's built on the carriage's face " +
++                          "rides up and down; stack rails end to end for a longer climb. Elevators, and the lifts on a carrier's side.",
++            MassKg = 400, Hp = 300, ArmorMm = 25, ColorR = 0.52f, ColorG = 0.55f, ColorB = 0.54f, Metallic = 0.55f, Roughness = 0.45f,
++        },
++        new BlockDef
++        {
++            Id = "turntable", Name = "Turntable", Category = "Moving", Kind = BlockKind.Turntable,
++            Motion = new MotionSpec { Kind = MotionKind.Spin, Speed = 60, LoadKg = 1500 },
++            Description = "A geared slewing ring with its drive: turns what's built on top all the way round. Searchlights, radar " +
++                          "platforms, small cranes. (A turret ring turns where the gunner aims; this turns on its own keys.)",
++            MassKg = 80, Hp = 150, ArmorMm = 25, ColorR = 0.52f, ColorG = 0.55f, ColorB = 0.54f, Metallic = 0.55f, Roughness = 0.45f,
++        },
++        new BlockDef
++        {
++            Id = "turntable_large", Name = "Large Turntable (3×1×3)", Category = "Moving", Kind = BlockKind.Turntable, Size = new Int3(3, 1, 3),
++            Motion = new MotionSpec { Kind = MotionKind.Spin, Speed = 20, LoadKg = 50000 },
++            Description = "A 1.5 m slewing ring with two drives: turns heavy things all the way round. Deck cranes, big radar " +
++                          "platforms, a rotating gun deck.",
++            MassKg = 1800, Hp = 600, ArmorMm = 40, ColorR = 0.52f, ColorG = 0.55f, ColorB = 0.54f, Metallic = 0.55f, Roughness = 0.45f,
++        },
++        new BlockDef
++        {
++            Id = "winch", Name = "Winch", Category = "Moving", Kind = BlockKind.Winch,
++            Motion = new MotionSpec { Kind = MotionKind.Reel, Min = 0, Max = 30f, Speed = 1f, LoadKg = 10000, DrumRadius = 0.12f },
++            Description = "A motor and a cable drum with 30 m of wire rope. The cable drops from it, or from a pulley head on the same " +
++                          "section, to a cargo hook. Pays out and reels in.",
++            MassKg = 250, Hp = 150, ArmorMm = 15, ColorR = 0.52f, ColorG = 0.55f, ColorB = 0.54f, Metallic = 0.55f, Roughness = 0.45f,
++        },
++        new BlockDef
++        {
++            Id = "pulley", Name = "Pulley Head", Category = "Moving", Kind = BlockKind.Pulley,
++            Motion = new MotionSpec { Kind = MotionKind.Reel, DrumRadius = 0.16f },
++            Description = "A grooved sheave in a frame, hung under a crane's boom tip: the winch's cable runs over it and drops from it.",
++            MassKg = 60, Hp = 100, ArmorMm = 15, HasCollider = false, ColorR = 0.52f, ColorG = 0.55f, ColorB = 0.54f, Metallic = 0.55f, Roughness = 0.45f,
++        },
++        new BlockDef
++        {
++            Id = "cargo_hook", Name = "Cargo Hook", Category = "Moving", Kind = BlockKind.CargoHook, Unpainted = true,
++            Description = "The end of a winch's cable: a weighted hook on a swivel. Lower it onto something loose (a crate, a boat, " +
++                          "a small vehicle) and it picks it up. Build it anywhere; it hangs from the cable.",
++            MassKg = 120, Hp = 100, ArmorMm = 15, HasCollider = false, ColorR = 0.86f, ColorG = 0.62f, ColorB = 0.08f, Metallic = 0.3f, Roughness = 0.5f,
++        },
+     };
+ 
+     /// <summary>The shapes armor and glazing come in, in the order the builder cycles through them, and their id suffixes.</summary>
+diff --git a/src/Core/Motion.cs b/src/Core/Motion.cs
+new file mode 100644
+index 0000000..4470ec9
+--- /dev/null
++++ b/src/Core/Motion.cs
+@@ -0,0 +1,75 @@
++using System;
++using System.Numerics;
++
++namespace DreamGame.Core;
++
++/// <summary>How a moving part moves what's built on it (see "Moving parts and controls" in docs/DESIGN.md).</summary>
++public enum MotionKind
++{
++    /// <summary>Turns round its own X axis, through its middle: hinges.</summary>
++    Swing,
++
++    /// <summary>Pushes out along its own Y axis: pistons and rams (in stages), and a lift rail's carriage.</summary>
++    Slide,
++
++    /// <summary>Turns round its own Y axis: turntables.</summary>
++    Spin,
++
++    /// <summary>Pays cable out and reels it in: winches (the drum turns), and the pulley heads the cable runs over.</summary>
++    Reel,
++}
++
++/// <summary>
++/// A moving part's motion. Everything built on the part's moving face moves with it as one stiff section; the parts
++/// of its model that move are on nodes (<see cref="Node"/> for the face that carries the section, "Stage1"... for a
++/// ram's inner tubes, "Drum" and "Sheave" for the turning wheels), and <see cref="Pose"/> says where they are.
++/// </summary>
++public sealed class MotionSpec
++{
++    public MotionKind Kind;
++
++    /// <summary>The travel's limits: degrees for swing and spin (both 0: turns all the way round), meters for slide and reel.</summary>
++    public float Min, Max;
++
++    /// <summary>Degrees or meters a second.</summary>
++    public float Speed;
++
++    /// <summary>The most it can move, in kilograms of what's built on it or hanging from it.</summary>
++    public float LoadKg;
++
++    /// <summary>A ram's inner tubes between the barrel and the rod: each slides out its share of the stroke.</summary>
++    public int Stages;
++
++    /// <summary>A drum's or sheave's radius (m), for how far it turns as cable runs over it.</summary>
++    public float DrumRadius;
++
++    /// <summary>The model node that carries the moving section.</summary>
++    public const string Node = "Moving";
++
++    /// <summary>Whether it turns all the way round, with no limits.</summary>
++    public bool Endless => Kind == MotionKind.Spin && Min == 0 && Max == 0;
++
++    /// <summary>
++    /// Where one of the model's nodes is at a travel (degrees or meters), as a transform in the node's own frame (applied
++    /// before the node is placed). Nodes that don't move stay where they are.
++    /// </summary>
++    public Matrix4x4 Pose(string node, float travel)
++    {
++        switch (Kind)
++        {
++            case MotionKind.Swing when node == Node:
++                return Matrix4x4.CreateRotationX(travel * MathF.PI / 180f);
++            case MotionKind.Spin when node == Node:
++                return Matrix4x4.CreateRotationY(travel * MathF.PI / 180f);
++            case MotionKind.Slide when node == Node:
++                return Matrix4x4.CreateTranslation(0, travel, 0);
++            case MotionKind.Slide when node.StartsWith("Stage") && int.TryParse(node.AsSpan(5), out int i):
++                // Each tube slides out its share: the first a part, the next two parts, the rod all of it.
++                return Matrix4x4.CreateTranslation(0, travel * i / (Stages + 1f), 0);
++            case MotionKind.Reel when node is "Drum" or "Sheave" && DrumRadius > 0:
++                return Matrix4x4.CreateRotationX(-travel / DrumRadius);
++            default:
++                return Matrix4x4.Identity;
++        }
++    }
++}
