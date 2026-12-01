@@ -116,6 +116,12 @@ public enum BlockKind
 
     /// <summary>A ship's fittings: funnels, masts, boats, life rafts, anchors, bollards and windlasses.</summary>
     ShipFitting,
+
+    /// <summary>A catapult's track, flush in a flight deck: a row of them in a runway zone's floor throws aircraft off it.</summary>
+    Catapult,
+
+    /// <summary>An arresting cable across a flight deck: a row of them across a runway zone's floor catches aircraft landing.</summary>
+    ArrestingWire,
 }
 
 /// <summary>What a vertical launch cell holds.</summary>
@@ -950,6 +956,23 @@ public static class BlockCatalog
             Description = "A pair of mooring bollards on a deck plate, for the lines when she ties up. Deck-edge detail.",
             MassKg = 60, Hp = 60, ArmorMm = 10, HasCollider = false, Watertight = false,
             ColorR = 0.12f, ColorG = 0.12f, ColorB = 0.12f, Metallic = 0.7f, Roughness = 0.6f,
+        },
+        new BlockDef
+        {
+            Id = "catapult", Name = "Catapult Track (1×1×8)", Category = "Sea", Kind = BlockKind.Catapult, Size = new Int3(1, 1, 8),
+            Description = "A 4 m length of catapult track, laid flush in a flight deck: a slot with the shuttle that hooks an aircraft's nose " +
+                          "wheel. Lay lengths end to end in a runway zone's floor, pointing the way aircraft take off: the longer the row, " +
+                          "the faster it throws them (about 1 MJ for every meter of stroke, never more than 4 g). 90 m throws a loaded jet " +
+                          "fighter to well over flying speed.",
+            MassKg = 2400, Hp = 600, ArmorMm = 80, ColorR = 0.24f, ColorG = 0.25f, ColorB = 0.26f, Metallic = 0.6f, Roughness = 0.6f,
+        },
+        new BlockDef
+        {
+            Id = "arrester_wire", Name = "Arrester Wire", Category = "Sea", Kind = BlockKind.ArrestingWire,
+            Description = "A deck cell with an arresting cable stretched across it on bow springs. Lay a row of them across a runway zone, " +
+                          "near the end aircraft land from: a landing plane catches the first wire and stops within 100 m. Three or four " +
+                          "rows a few meters apart give it more chances.",
+            MassKg = 300, Hp = 200, ArmorMm = 80, ColorR = 0.24f, ColorG = 0.25f, ColorB = 0.26f, Metallic = 0.6f, Roughness = 0.6f,
         },
         new BlockDef
         {

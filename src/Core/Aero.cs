@@ -319,11 +319,11 @@ public static class Aero
     /// (body and wings, sitting level) and the wheels' rolling resistance, stepped up a metre a second at a time.
     /// Infinity if it stops gaining speed first.
     /// </summary>
-    public static float GroundRunM(Func<float, float> thrustAt, float massKg, float bodyDragArea, float wingArea, float liftOffMs)
+    public static float GroundRunM(Func<float, float> thrustAt, float massKg, float bodyDragArea, float wingArea, float liftOffMs, float fromMs = 0f)
     {
         if (float.IsInfinity(liftOffMs) || massKg <= 0) return float.PositiveInfinity;
         float run = 0;
-        for (float v = 0.5f; v < liftOffMs; v += 1f)
+        for (float v = fromMs + 0.5f; v < liftOffMs; v += 1f)
         {
             float q = 0.5f * AirDensity * v * v;
             float accel = (thrustAt(v) - q * (bodyDragArea + wingArea * DragCoefficient(0f, 0f))) / massKg - GroundRolling * GunMath.Gravity;

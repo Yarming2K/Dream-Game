@@ -1117,7 +1117,10 @@ public static partial class ExampleDesigns
             }
         }
 
-        return d.Build("Trident (missile corvette)", "naval");
+        Blueprint bp = d.Build("Trident (missile corvette)", "naval");
+        // The clear stern deck between the rails: a pad for drones (a helicopter's rotor is too wide for it).
+        bp.Zones = new List<BlueprintZone> { new() { Id = 1, Kind = ZoneKind.Helipad, Name = "Drone pad", X0 = -7, X1 = 7, Y0 = deck + 1, Y1 = deck + 12, Z0 = 34, Z1 = 58 } };
+        return bp;
     }
 
     /// <summary>A close-in gatling on its own turntable, with a ready rack behind it (on top of a deckhouse at <paramref name="y"/>).</summary>

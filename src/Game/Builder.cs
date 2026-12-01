@@ -54,6 +54,9 @@ public partial class Builder : Node3D
 
         /// <summary>Drag out a box round part of the design to round or bevel its edges (see BuilderCarve).</summary>
         Carve,
+
+        /// <summary>Drag out a box on a deck to set it aside for other vehicles: a runway, parking, a hangar... (see BuilderZones).</summary>
+        Zone,
     }
 
     private BoxMode _boxMode;
@@ -130,6 +133,10 @@ public partial class Builder : Node3D
         public bool IsShape;
         public int ShapeId;
         public BlueprintShape ShapeBefore, ShapeAfter;
+
+        /// <summary>A change to the zones (see BuilderZones): all of them before and after.</summary>
+        public bool IsZones;
+        public List<BlueprintZone> ZonesBefore, ZonesAfter;
     }
 
     private readonly Stack<List<Change>> _undo = new();
@@ -186,6 +193,8 @@ public partial class Builder : Node3D
         AddChild(_flightMarks);
         _shapeMarks = new Node3D { Name = "ShapeMarks", Visible = false };
         AddChild(_shapeMarks);
+        _zoneMarks = new Node3D { Name = "ZoneMarks" };
+        AddChild(_zoneMarks);
 
         // Ships: where the sea will come up to, so you can see what's under water.
         _waterline = new MeshInstance3D
@@ -511,6 +520,12 @@ public partial class Builder : Node3D
         IEnumerable<Change> order = redo ? changes : Enumerable.Reverse(changes);
         foreach (Change ch in order)
         {
+            if (ch.IsZones)
+            {
+                SetZones(redo ? ch.ZonesAfter : ch.ZonesBefore);
+                continue;
+            }
+
             if (!ch.IsShape)
             {
                 SetCell(ch.Cell, redo ? ch.After : ch.Before, animate);
@@ -546,6 +561,10 @@ public partial class Builder : Node3D
             SetCell(b.Cell, copy, animate);
         }
 
+        changes.Add(new Change { IsZones = true, ZonesBefore = CloneZones(), ZonesAfter = bp.Zones?.Select(z => z.Clone()).ToList() ?? new List<BlueprintZone>() });
+        _zoneSel = null;
+        SetZones(bp.Zones);
+        _role = bp.Role;
         if (recordUndo) Commit(changes);
         _name = bp.Name;
         if (_nameEdit != null) _nameEdit.Text = _name;
@@ -560,6 +579,8 @@ public partial class Builder : Node3D
         bp.Paint = _paint;
         bp.Overlay = _overlay;
         bp.Shapes = _shapes.Count > 0 ? _shapes.Values.OrderBy(sh => sh.Id).Select(sh => sh.Clone()).ToList() : null;
+        bp.Zones = _zones.Count > 0 ? CloneZones() : null;
+        bp.Role = _role;
         return bp;
     }
 
@@ -873,6 +894,8 @@ public partial class Builder : Node3D
             }
         }
 
+        if (_boxMode == BoxMode.Zone && HandleZoneKey(k)) return;
+
         if (_pasting && !ctrl)
         {
             switch (k.PhysicalKeycode)
@@ -907,6 +930,9 @@ public partial class Builder : Node3D
                 break;
             case Key.Z when ctrl:
                 Undo(redo: k.ShiftPressed);
+                break;
+            case Key.Z:
+                SetBoxMode(_boxMode == BoxMode.Zone ? BoxMode.Off : BoxMode.Zone);
                 break;
             case Key.Y when ctrl:
                 Undo(redo: true);
@@ -1221,6 +1247,7 @@ public partial class Builder : Node3D
         UpdateFlightMarks(_analysis);
         ApplyPaint();
         UpdateWaterline(_analysis);
+        RefreshZones();
         RebuildDashboard(_analysis);
     }
 
@@ -1365,9 +1392,15 @@ public partial class Builder : Node3D
         _boxActive = false;
         if (_boxButton != null)
         {
-            _boxButton.Text = mode == BoxMode.Off ? "BOX · B" : $"BOX: {mode.ToString().ToUpperInvariant()} · B";
-            _boxButton.SetPressedNoSignal(mode != BoxMode.Off);
+            _boxButton.Text = mode is BoxMode.Off or BoxMode.Zone ? "BOX · B" : $"BOX: {mode.ToString().ToUpperInvariant()} · B";
+            _boxButton.SetPressedNoSignal(mode is not (BoxMode.Off or BoxMode.Zone));
         }
+
+        _zoneButton?.SetPressedNoSignal(mode == BoxMode.Zone);
+        if (mode == BoxMode.Zone) StartGuests();
+        else _zoneSel = null;
+        UpdateZoneMarks();
+        RefreshZonePanel();
 
         Toast(mode switch
         {
@@ -1376,6 +1409,7 @@ public partial class Builder : Node3D
             BoxMode.Clear => "Box clear: drag out a box to remove everything in it.",
             BoxMode.Copy => "Box copy: drag out a box round what you want to copy. Then click to paste it (R T G turn it, H flips it).",
             BoxMode.Carve => "Shape: drag a box in empty space to make a shape you keep changing (drag its handles, set its edges). Drag one round plating already there to carve it. Click a shape to change it.",
+            BoxMode.Zone => "Zones: pick a kind in the panel, then drag a box on a deck. Click inside a zone to pick it; R turns it, Delete removes it. Z again to finish.",
             _ => "Box tool off.",
         });
         Sfx.Play2D(this, SoundId.Tick, -6f, 0.8f + 0.1f * (int)mode);
@@ -1409,7 +1443,11 @@ public partial class Builder : Node3D
         _boxPreview.Position = center;
         _boxPreview.Scale = dims.G() * Conv.CS + Vector3.One * 0.02f;
         _boxLabel.Position = center + Vector3.Up * (dims.Y * Conv.CS * 0.5f + 0.6f);
-        string what = _boxMode switch { BoxMode.Clear => "clear", BoxMode.Hollow => "hollow", BoxMode.Copy => "copy", BoxMode.Carve => "shape / carve", _ => "fill" };
+        string what = _boxMode switch
+        {
+            BoxMode.Clear => "clear", BoxMode.Hollow => "hollow", BoxMode.Copy => "copy", BoxMode.Carve => "shape / carve",
+            BoxMode.Zone => Zones.KindName(_zoneKind).ToLowerInvariant(), _ => "fill",
+        };
         _boxLabel.Text = $"{what}  {dims.X} × {dims.Y} × {dims.Z}  ({dims.X * Conv.CS:0.#} × {dims.Y * Conv.CS:0.#} × {dims.Z * Conv.CS:0.#} m)";
         _boxLabel.Modulate = _boxMode == BoxMode.Clear ? new Color(1f, 0.6f, 0.55f) : new Color(0.8f, 1f, 0.85f);
     }
@@ -1417,6 +1455,12 @@ public partial class Builder : Node3D
     private void ApplyBox()
     {
         (Int3 lo, Int3 hi) = BoxRange();
+        if (_boxMode == BoxMode.Zone)
+        {
+            ApplyZoneBox(lo, hi);
+            return;
+        }
+
         Int3 dims = hi - lo + new Int3(1, 1, 1);
         long volume = (long)dims.X * dims.Y * dims.Z;
         if (volume > MaxBoxCells)
@@ -1678,6 +1722,10 @@ public partial class Builder : Node3D
         tools.AddChild(Ui.Button("COPY · CTRL C", () => SetBoxMode(BoxMode.Copy), "Copy (Ctrl+C): drag out a box round part of the design, then click to paste it", "Pill"));
         tools.AddChild(Ui.Button("SHAPE · K", () => SetBoxMode(_boxMode == BoxMode.Carve ? BoxMode.Off : BoxMode.Carve),
             "Shape (K): drag a box in empty space to make a shape you keep changing (a body, a nose, a strake); round a box of plating already there to carve it; click a shape to change it", "Pill"));
+        _zoneButton = Ui.Button("ZONES · Z", () => SetBoxMode(_boxMode == BoxMode.Zone ? BoxMode.Off : BoxMode.Zone),
+            "Zones (Z): drag a box on a deck to set it aside for other vehicles: a runway, parking, a hangar, a lift, a helipad or a vehicle park", "Pill");
+        _zoneButton.ToggleMode = true;
+        tools.AddChild(_zoneButton);
         _mirrorButton = Ui.Button("MIRROR · M", () => SetMirror(!_mirror), "Build both sides at once (M)", "Pill");
         _mirrorButton.ToggleMode = true;
         tools.AddChild(_mirrorButton);
@@ -1699,6 +1747,13 @@ public partial class Builder : Node3D
         _carvePanel.GrowHorizontal = Control.GrowDirection.Both;
         _carvePanel.GrowVertical = Control.GrowDirection.Begin;
         _carvePanel.OffsetBottom = -100;
+
+        _zonePanel = BuildZonePanel();
+        root.AddChild(_zonePanel);
+        _zonePanel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterBottom);
+        _zonePanel.GrowHorizontal = Control.GrowDirection.Both;
+        _zonePanel.GrowVertical = Control.GrowDirection.Begin;
+        _zonePanel.OffsetBottom = -100;
 
         _shapePanel = BuildShapePanel();
         root.AddChild(_shapePanel);
@@ -1772,6 +1827,7 @@ public partial class Builder : Node3D
         "[cell]M[/cell][cell]mirror mode: build both sides at once[/cell]" +
         "[cell]B[/cell][cell]box tool: drag out a box to fill it, build a hollow shell (a hull in one go), or clear it. Mouse wheel while dragging makes it taller[/cell]" +
         "[cell]K[/cell][cell]shape: drag a box in empty space and it becomes a shape you keep changing: drag the handles on its faces to stretch it, and set its edges (round or bevel, how far down and in, a front/back stretch), hollow, a flat row for wings, both sides. Click a shape to change it again; Bake makes it plain blocks. A box round plating already there carves it instead. Enter keeps it, Esc puts it back[/cell]" +
+        "[cell]Z[/cell][cell]zones: pick a kind (runway, parking, hangar, lift, helipad, vehicle park) and drag a box on a deck to set it aside for other vehicles. Click inside a zone to pick it; R turns it, Delete removes it. The panel says what fits and why not. Catapult tracks and arrester wires (Sea) go in a runway's floor[/cell]" +
         "[cell]1-9,  [ ][/cell][cell]pick a block / switch category[/cell]" +
         "[cell]Ctrl+Z / Ctrl+Y[/cell][cell]undo / redo[/cell]" +
         "[/table]\n" +
@@ -2197,6 +2253,7 @@ public partial class Builder : Node3D
         else if (warnings > 0) head.AddChild(Ui.Chip(null, "DRIVABLE", Ui.Warn));
         else head.AddChild(Ui.Chip(null, "READY", Ui.Good));
         _dash.AddChild(head);
+        if (a.Cells.Count > 0) _dash.AddChild(ClassRow(a));
 
         var grid = new GridContainer { Columns = 2, MouseFilter = Control.MouseFilterEnum.Ignore };
         grid.AddThemeConstantOverride("h_separation", 6);

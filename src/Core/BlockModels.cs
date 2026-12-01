@@ -791,6 +791,15 @@ public static class BlockModels
                 ShipFitting(k, def);
                 break;
 
+            case BlockKind.ArrestingWire:
+                // A deck plate with the cable across it (along x), held a hand's width up on a bow spring each side.
+                k.Box(new Vector3(Full, Full - 0.02f, Full), Paint.Self, new Vector3(0, -0.01f, 0));
+                k.Box(new Vector3(Full, 0.012f, 0.05f), Paint.Dark, new Vector3(0, H - 0.014f, 0));
+                k.Cyl(0.014f, Full, Paint.Steel, new Vector3(0, H + 0.04f, 0), Rot(Vector3.UnitZ, MathF.PI / 2), sides: 8);
+                foreach (float x in new[] { -0.17f, 0.17f })
+                    k.Box(new Vector3(0.03f, 0.05f, 0.08f), Paint.Steel, new Vector3(x, H + 0.012f, 0));
+                break;
+
             case BlockKind.Fairing when def.Id == "bay_door":
             {
                 // A flush door in the belly skin, hinged along its +X edge ("Door" swings it open), with a sawtooth
@@ -2255,6 +2264,19 @@ public static class BlockModels
             case BlockKind.ShipFitting:
                 ShipFittingBig(k, def, ext);
                 break;
+
+            case BlockKind.Catapult:
+            {
+                // Deck plating with the track's slot down the middle, steel lips either side of it, and the shuttle
+                // at the front end (−z) of every length, waiting for a nose wheel.
+                float top = ext.Y * 0.5f;
+                k.Box(new Vector3(ext.X, ext.Y - 0.02f, ext.Z), Paint.Self, new Vector3(0, -0.01f, 0));
+                k.Box(new Vector3(0.05f, 0.012f, ext.Z), Paint.Dark, new Vector3(0, top - 0.016f, 0));
+                foreach (float x in new[] { -0.06f, 0.06f })
+                    k.Box(new Vector3(0.05f, 0.01f, ext.Z), Paint.Steel, new Vector3(x, top - 0.012f, 0));
+                k.Bevel(new Vector3(0.1f, 0.05f, 0.24f), Paint.Steel, new Vector3(0, top + 0.01f, -ext.Z * 0.5f + 0.2f), 0.015f);
+                break;
+            }
 
 
             case BlockKind.Fairing when def.Id is "canopy_bubble" or "canopy_tandem":

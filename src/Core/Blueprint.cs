@@ -62,6 +62,16 @@ public sealed class Blueprint
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<BlueprintShape> Shapes { get; set; }
 
+    /// <summary>Areas other vehicles use: runways, parking, hangars, lifts, helipads, vehicle parks (see <see cref="Zones"/>).</summary>
+    [JsonPropertyName("zones")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<BlueprintZone> Zones { get; set; }
+
+    /// <summary>The player's name for what it's for ("Escort"), in place of the role worked out from its parts; null keeps that one (see <see cref="Classes"/>).</summary>
+    [JsonPropertyName("role")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string Role { get; set; }
+
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = false };
 
     public string ToJson() => JsonSerializer.Serialize(this, Options);
@@ -127,6 +137,16 @@ public sealed class Blueprint
         foreach (BlueprintBlock b in kept)
             if (b.Shape != 0 && !shapeIds.Contains(b.Shape)) b.Shape = 0;
 
+        // Zones: keep the ones that are a real box of a kind we know.
+        if (bp.Zones != null)
+        {
+            bp.Zones.RemoveAll(z => z == null || !Enum.IsDefined(z.Kind) || z.X1 < z.X0 || z.Y1 < z.Y0 || z.Z1 < z.Z0);
+            foreach (BlueprintZone z in bp.Zones) z.Dir = ((z.Dir % 4) + 4) % 4;
+            if (bp.Zones.Count == 0) bp.Zones = null;
+        }
+
+        if (string.IsNullOrWhiteSpace(bp.Role)) bp.Role = null;
+
         foreach (string id in unknown) problems?.Add($"Unknown block type '{id}' was skipped.");
         bp.Blocks = kept;
         bp.Format = CurrentFormat;
@@ -175,6 +195,8 @@ public sealed class Blueprint
         c.Paint = Paint;
         c.Overlay = Overlay;
         c.Shapes = Shapes?.Select(sh => sh.Clone()).ToList();
+        c.Zones = Zones?.Select(z => z.Clone()).ToList();
+        c.Role = Role;
         return c;
     }
 }

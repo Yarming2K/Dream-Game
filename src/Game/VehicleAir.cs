@@ -300,6 +300,7 @@ public partial class VehicleBody
         {
             case MobilityMode.Plane:
                 PlaneThrust(dt, xf, basis, vel, canRun);
+                DeckOps(dt, xf, vel);
                 if (playerFlies && PlayerInput.Direct) DirectControl(basis, vel);
                 else PlaneControl(basis, vel, alpha);
                 break;

@@ -296,6 +296,43 @@ public sealed class Earthworks
         return removed;
     }
 
+    // ------------------------------------------------------------------ zones marked on the ground
+
+    /// <summary>
+    /// Levels the ground for a zone marked on it (see <see cref="GroundZones"/>): every sample the plan reaches takes
+    /// its finished height, easing back to the land over the shoulder. Levelled ground is rolled firm (it doesn't
+    /// slump) and becomes the ground as made, so craters dug into it later go as deep as anywhere. Samples under
+    /// buildings are left alone, and so is the sea floor beside a berth. Returns the earth cut and filled (m³).
+    /// </summary>
+    public (float Cut, float Fill) Level(GroundPlan plan)
+    {
+        GroundZone zone = plan.Zone;
+        float side = zone.WidthM * 0.5f + (zone.Kind == ZoneKind.Berth ? GroundZones.QuayDepthM : 0f) + GroundZones.ShoulderM;
+        float reach = MathF.Sqrt(MathF.Pow(zone.LengthM * 0.5f + GroundZones.ShoulderM, 2) + side * side);
+        GridRect area = Around(zone.Center, reach);
+        if (area.IsEmpty) return (0, 0);
+        float cut = 0, fill = 0;
+        for (int z = area.Z0; z <= area.Z1; z++)
+        for (int x = area.X0; x <= area.X1; x++)
+        {
+            if (IsLocked(x, z)) continue;
+            int i = z * W + x;
+            float h = Field.Heights[i];
+            if (zone.Kind == ZoneKind.Berth && h < plan.SeaLevel) continue;
+            float nh = plan.LevelledAt(SampleWorld(x, z), h);
+            if (MathF.Abs(nh - h) < 1e-4f) continue;
+            Field.Heights[i] = nh;
+            Field.NoteHeight(nh);
+            Original[i] = nh;
+            Disturbed[i] = 0;
+            if (nh > h) fill += (nh - h) * CellArea;
+            else cut += (h - nh) * CellArea;
+        }
+
+        Touch(area.Grow(2, W, D));
+        return (cut, fill);
+    }
+
     private static float RimShape(float d, float inner, float outer)
     {
         float t = (d - inner) / (outer - inner);

@@ -984,6 +984,7 @@ public partial class TestRange : Node3D
     {
         float dt = (float)delta;
         if (Bench.Active) BenchTick(dt);
+        PlanProcess(dt);
         if (Mounted)
         {
             Vector3 target = _mount.GlobalTransform * _mount.CenterOfMass + Vector3.Up * 2f;
@@ -1117,6 +1118,13 @@ public partial class TestRange : Node3D
 
     public override void _UnhandledInput(InputEvent e)
     {
+        // The ground planner takes the mouse and keys while it's open (see TestRangeZones).
+        if (PlanInput(e))
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
         // The tactical map takes the keys while it's open; M or Esc closes it.
         if (_map != null && _map.Visible)
         {
@@ -1132,6 +1140,13 @@ public partial class TestRange : Node3D
         if (e.IsActionPressed("tactical_map"))
         {
             ToggleMap();
+            return;
+        }
+
+        if (e.IsActionPressed("zone_planner"))
+        {
+            TogglePlanner();
+            GetViewport().SetInputAsHandled();
             return;
         }
 
@@ -1590,7 +1605,7 @@ public partial class TestRange : Node3D
 
         Label hint = Ui.Small(InWorld
             ? "F1 help   ·   E get in / out   ·   M map: go anywhere   ·   O vehicle options   ·   F torpedo / missile   ·   B bomb   ·   F6 time of day   ·   F7 weather   ·   F3 performance   ·   Tab builder"
-            : "F1 help   ·   E get in / out   ·   M tactical map   ·   F torpedo / missile   ·   B bomb   ·   L live fire   ·   F8 battle drill   ·   F3 performance   ·   Tab builder");
+            : "F1 help   ·   E get in / out   ·   M tactical map   ·   P plan a zone   ·   F torpedo / missile   ·   B bomb   ·   L live fire   ·   F8 battle drill   ·   F3 performance   ·   Tab builder");
         root.AddChild(hint);
         hint.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft);
         hint.GrowVertical = Control.GrowDirection.Begin;
@@ -1653,6 +1668,7 @@ public partial class TestRange : Node3D
             "E get into the vehicle you're looking at. The supply pad heals you and refills ammo and fuel.\n\n" +
             "[b][color=#7fe3ff]Range[/color][/b]\n" +
             "L live fire: the parked vehicles' crews shoot back · T reset targets · Backspace respawn · Tab builder · Esc free the mouse\n" +
+            "P plans a zone on the ground: drag out a runway, helipad, apron, hangar, vehicle park or berth, pick its surface, Enter builds it (the ground is levelled and the thing appears)\n" +
             "M tactical map (fleet command), from a vehicle with a command console or at the command post by the depot: pick units, right click to attack, escort or move them in formation; J jumps into one; Deploy calls more in\n" +
             "F8 battle drill: two armies (about 100 vehicles; again for about 200, again to clear) fight across the range · F3 performance readout · F4 full-resolution 3D on or off\n" +
             "F6 time of day (morning, noon, evening, night) · F7 weather (clear, overcast, rain, fog)\n" +
@@ -1755,7 +1771,7 @@ public partial class TestRange : Node3D
 
     private void UpdateHud(float dt)
     {
-        _resume.Visible = Input.MouseMode != Input.MouseModeEnum.Captured && !_help.Visible && !(_map != null && _map.Visible) && !Bench.Active && !_optionsOpen;
+        _resume.Visible = Input.MouseMode != Input.MouseModeEnum.Captured && !_help.Visible && !(_map != null && _map.Visible) && !Bench.Active && !_optionsOpen && !Planning;
         if (_bigTime > 0)
         {
             _bigTime -= dt;
@@ -1877,6 +1893,7 @@ public partial class TestRange : Node3D
         if (v.IsAir && v.FlightMode == MobilityMode.Plane)
         {
             float stall = v.Analysis.Air.StallSpeedMs * 3.6f;
+            if (v.DeckNote != null) list.Add((v.DeckNote, v.DeckNote == "TRAPPED" ? amber : cyan));
             if (v.Stalled) list.Add(("STALL · NOSE DOWN, THROTTLE UP", red));
             else if (!v.OnGround && v.HeightAboveGroundM < 40f && v.ClimbRate < -8f) list.Add(("PULL UP", red));
             else if (!v.OnGround && v.AirspeedKmh < stall * 1.1f) list.Add(($"SLOW · STALLS BELOW {stall:0} KM/H", amber));

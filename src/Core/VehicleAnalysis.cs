@@ -210,6 +210,12 @@ public sealed class VehicleAnalysis
     /// <summary>The body's drag, by what makes it (biggest share first).</summary>
     public List<DragSource> DragSources = new();
 
+    /// <summary>
+    /// An aircraft's forward push (N) at an airspeed (m/s), engines and propellers at full power with afterburners lit;
+    /// null if nothing pushes it along. What a runway's length is checked against at other weights (see <see cref="Zones"/>).
+    /// </summary>
+    public Func<float, float> ThrustCurve;
+
     /// <summary>How far off enemies spot it, as a share of the usual range (1; less for a stealthy aircraft, see <see cref="Stealth"/>).</summary>
     public float Signature = 1f;
 
@@ -1057,6 +1063,7 @@ public sealed class VehicleAnalysis
         // (Jets at full throttle, with their afterburners lit. A bigger propeller's disc pushes harder on the same power.)
         float ThrustAt(float v) => fwdJetList.Sum(t => t.Jet.Thrust(1f, v, true)) + pushers.Sum(t => Aero.PropThrust(pushShare, v, Aero.DiskArea(t.BladeRadiusM)));
         air.StaticThrustN = ThrustAt(0);
+        ThrustCurve = ThrustAt;
 
         // Thrust vectoring: nozzles that swivel turn the engine's push into a turning force at the tail, which helps the
         // elevators (and rudders) point the nose, and works however slow it flies.

@@ -40,6 +40,7 @@ public static class GameInput
         AddKeys("emergency_power", Key.N);
         AddKeys("vehicle_options", Key.O);
         AddKeys("flight_mode", Key.U);
+        AddKeys("zone_planner", Key.P);
     }
 
     private static void AddKeys(string action, params Key[] keys)
