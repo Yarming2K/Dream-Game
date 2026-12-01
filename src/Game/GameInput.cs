@@ -15,6 +15,9 @@ public static class GameInput
 {
     private static HashSet<string> _taken = new();
 
+    /// <summary>The actions made for the moving parts of the design you're in (one or two per part), erased when you leave.</summary>
+    private static readonly List<string> _moverActions = new();
+
     public static void Register()
     {
         foreach ((string action, string[] keys) in Controls.Defaults) Set(action, keys);
@@ -23,13 +26,26 @@ public static class GameInput
 
     /// <summary>
     /// Puts a design's keys on its controls (null: the game's), and takes the keys every vehicle shares that the design
-    /// uses for its own controls off the game's actions while it's in charge.
+    /// uses for its own controls off the game's actions while it's in charge. Its moving parts get actions of their own
+    /// ("mover@x,y,z+" and "-"), made here and erased when you leave.
     /// </summary>
-    public static void ApplyDesign(Blueprint bp)
+    public static void ApplyDesign(Blueprint bp, VehicleAnalysis analysis = null)
     {
         _taken = bp?.TakenKeys != null ? new HashSet<string>(bp.TakenKeys) : new HashSet<string>();
         foreach (string action in Controls.Defaults.Keys) Set(action, Controls.KeysOf(bp, action));
         foreach ((string action, string key) in Controls.GameWideActions) Set(action, _taken.Contains(key) ? Array.Empty<string>() : new[] { key });
+
+        foreach (string action in _moverActions)
+            if (InputMap.HasAction(action))
+                InputMap.EraseAction(action);
+        _moverActions.Clear();
+        if (bp == null || analysis == null) return;
+        foreach (ControlDef c in Controls.For(analysis, bp).Where(c => c.MoverIndex >= 0))
+            for (int i = 0; i < c.Actions.Length; i++)
+            {
+                Set(c.Actions[i], Controls.KeysOf(bp, c, i));
+                _moverActions.Add(c.Actions[i]);
+            }
     }
 
     /// <summary>Whether the design you're in has taken one of the shared keys (the seat keys 1 to 3 are read directly).</summary>

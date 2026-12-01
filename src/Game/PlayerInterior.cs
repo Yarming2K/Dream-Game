@@ -10,6 +10,9 @@ namespace DreamGame.Game;
 public partial class PlayerCharacter
 {
     private RigidBody3D _deck;
+
+    /// <summary>What you're standing on exactly: the vehicle, or a moving part's section of it (a lift, a ramp).</summary>
+    private Node3D _deckFrame;
     private Transform3D _deckWas;
     private PhysicsRayQueryParameters3D _deckQuery;
 
@@ -24,7 +27,8 @@ public partial class PlayerCharacter
     private void Ride()
     {
         if (Deck == null || !_deck.IsInsideTree()) return;
-        Transform3D now = _deck.GlobalTransform;
+        if (_deckFrame == null || !IsInstanceValid(_deckFrame) || !_deckFrame.IsInsideTree()) _deckFrame = _deck;
+        Transform3D now = _deckFrame.GlobalTransform;
         Transform3D delta = now * _deckWas.AffineInverse();
         GlobalPosition = delta * GlobalPosition;
         Vector3 f = delta.Basis * Vector3.Forward;
@@ -37,6 +41,7 @@ public partial class PlayerCharacter
     private void UpdateDeck()
     {
         RigidBody3D under = null;
+        Node3D frame = null;
         if (IsOnFloor() || Climbing)
         {
             _deckQuery ??= new PhysicsRayQueryParameters3D
@@ -47,12 +52,29 @@ public partial class PlayerCharacter
             _deckQuery.To = GlobalPosition + Vector3.Down * (Climbing ? 0.2f : 0.45f);
             _deckQuery.Exclude = new Godot.Collections.Array<Rid> { GetRid() };
             Godot.Collections.Dictionary hit = GetWorld3D().DirectSpaceState.IntersectRay(_deckQuery);
-            if (hit.Count > 0 && hit["collider"].AsGodotObject() is RigidBody3D rb && rb is IGridHost) under = rb;
+            if (hit.Count > 0)
+            {
+                GodotObject c = hit["collider"].AsGodotObject();
+                under = VehicleBody.HostOf(c);
+                frame = under != null ? c as Node3D : null;
+            }
+
             // On a ladder, you hold on to whatever the ladder is fixed to.
-            if (under == null && Climbing && _ladderHost is RigidBody3D lb) under = lb;
+            if (under == null && Climbing && _ladderHost is RigidBody3D lb) frame = under = lb;
         }
 
-        if (under == _deck) return;
+        if (under == _deck)
+        {
+            // Stepping from the deck onto a lift on the same ship (or off it): ride the part you're on now.
+            if (under != null && frame != _deckFrame)
+            {
+                _deckFrame = frame;
+                _deckWas = frame.GlobalTransform;
+            }
+
+            return;
+        }
+
         if (Deck != null)
         {
             Vector3 carried = PointVelocity(_deck, GlobalPosition);
@@ -63,10 +85,11 @@ public partial class PlayerCharacter
         {
             Vector3 carried = PointVelocity(under, GlobalPosition);
             Velocity -= new Vector3(carried.X, 0, carried.Z);
-            _deckWas = under.GlobalTransform;
+            _deckWas = frame.GlobalTransform;
         }
 
         _deck = under;
+        _deckFrame = frame;
     }
 
     private static Vector3 PointVelocity(RigidBody3D b, Vector3 point) =>

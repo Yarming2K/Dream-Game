@@ -37,6 +37,55 @@ public sealed class SectionInfo
     public Vector3 Axis = Vector3.UnitY;
     public int TurretIndex = -1;
     public int GunIndex = -1;
+
+    /// <summary>For a moving part's section: which of <see cref="VehicleAnalysis.Movers"/> moves it.</summary>
+    public int MoverIndex = -1;
+
+    /// <summary>For a piston's, ram's or lift rail's section: the furthest it's pushed out, in cells.</summary>
+    public float Slide;
+
+    /// <summary>
+    /// For a moving part's section: every place it's joined to its part (a cell of the section, and the part's cell
+    /// it sits on). A big turntable holds what's on it at nine cells; losing one doesn't drop the rest.
+    /// </summary>
+    public List<(Int3 Own, Int3 Parent)> Joints;
+}
+
+/// <summary>
+/// A moving part (hinge, piston, ram, lift rail or turntable) and what it moves: everything built on its moving face,
+/// as one section. It swings or turns round <see cref="Axis"/> through <see cref="Pivot"/>, or slides along
+/// <see cref="Axis"/> (cells, in the frame of the section the part itself is in).
+/// </summary>
+public sealed class MoverInfo
+{
+    public Int3 Anchor;
+    public BlockDef Def;
+    public int Orientation;
+
+    /// <summary>Its number among the design's parts of the same kind (Hinge 1, Hinge 2).</summary>
+    public int Number;
+
+    /// <summary>The section it moves (-1 when it can't move), and the section it sits in.</summary>
+    public int Section = -1, Parent;
+    public Vector3 Pivot, Axis;
+
+    /// <summary>How many cells it carries.</summary>
+    public int Cells;
+
+    /// <summary>The weight of everything it carries, parts riding on it included (kg).</summary>
+    public float CarriedKg;
+
+    /// <summary>Carrying more than it can move: it stays where it is.</summary>
+    public bool Overloaded => Stuck == null && CarriedKg > Def.Motion.LoadKg;
+
+    /// <summary>Why it can't move, if it can't: nothing on it, or what's on it is also joined to the rest.</summary>
+    public string Stuck;
+
+    /// <summary>The name its control goes by: "Hinge 1", "Lift Rail 2".</summary>
+    public string Name => $"{Def.Name.Split(" (")[0]} {Number}";
+
+    /// <summary>The name its keys are saved under in the blueprint: one per part, by where it is.</summary>
+    public string ControlId => $"mover@{Anchor.X},{Anchor.Y},{Anchor.Z}";
 }
 
 public sealed class GunInfo
@@ -142,6 +191,9 @@ public sealed class VehicleAnalysis
     public List<SectionInfo> Sections = new();
     public List<GunInfo> Guns = new();
     public List<TurretInfo> Turrets = new();
+
+    /// <summary>The moving parts, outermost first (a turntable before the hinge riding on it).</summary>
+    public List<MoverInfo> Movers = new();
     public List<WheelInfo> Wheels = new();
     public List<SeatInfo> Seats = new();
 
@@ -280,6 +332,7 @@ public sealed class VehicleAnalysis
         a.AssignTurrets();
         foreach (Int3 c in a.Cells.Keys) a.SectionOf.TryAdd(c, 0);
         a.FindGuns();
+        a.AssignMovers();
         a.FindMissiles();
         a.FindJets();
         a.FindDisconnected();
@@ -520,8 +573,179 @@ public sealed class VehicleAnalysis
         int sa = SectionOf[a], sb = SectionOf[b];
         if (sa == sb) return true;
         SectionInfo A = Sections[sa], B = Sections[sb];
-        return (A.Root == a && A.Attach == b) || (B.Root == b && B.Attach == a);
+        return (A.Root == a && A.Attach == b) || (B.Root == b && B.Attach == a) ||
+               A.Joints?.Contains((a, b)) == true || B.Joints?.Contains((b, a)) == true;
     }
+
+    // ---------------------------------------------------------------- moving parts
+
+    /// <summary>Which way a moving part's moving face looks: up for hinges, pistons and turntables, forward for a lift rail's carriage.</summary>
+    private static Int3 MovingFace(BlockDef def, int o) => def.Kind == BlockKind.LiftRail ? Orientations.Forward(o) : Orientations.Up(o);
+
+    /// <summary>
+    /// The joints between a moving part and what it carries: each of its cells on the moving face, paired with the cell
+    /// just past it. A lift rail carries from its carriage, which rests at the bottom of the rail.
+    /// </summary>
+    private static List<(Int3 Block, Int3 Out)> JointsOf(Int3 anchor, BlockDef def, int o)
+    {
+        Int3 face = MovingFace(def, o);
+        var pairs = new List<(Int3, Int3)>();
+        if (def.Kind == BlockKind.LiftRail)
+        {
+            (Int3 lo, _) = Footprint.LocalRange(def.Size);
+            Int3 bottom = anchor + Orientations.Apply(o, new Int3(0, lo.Y, 0));
+            pairs.Add((bottom, bottom + face));
+            return pairs;
+        }
+
+        var own = new HashSet<Int3>(Footprint.Cells(def, anchor, o));
+        foreach (Int3 c in own)
+            if (!own.Contains(c + face))
+                pairs.Add((c, c + face));
+        return pairs;
+    }
+
+    /// <summary>
+    /// Moving parts: everything built on a part's moving face, and joined to the rest only through it, becomes a
+    /// section of its own that the part swings, slides or turns. Parts can ride on other parts (a boom's hinge on a
+    /// turntable); turrets and guns on a moving part stay where they are for now.
+    /// </summary>
+    private void AssignMovers()
+    {
+        var parts = Sorted(Anchors.Where(c => Defs[c].Motion is { } m && m.Kind != MotionKind.Reel)).ToList();
+        if (parts.Count == 0) return;
+
+        // Cut every part's joints, then see what each part's moving side is still joined to.
+        var cut = new HashSet<(Int3, Int3)>();
+        var joints = new Dictionary<Int3, List<(Int3 Block, Int3 Out)>>();
+        foreach (Int3 a in parts)
+        {
+            joints[a] = JointsOf(a, Defs[a], Cells[a].O).Where(j => Cells.ContainsKey(j.Out)).ToList();
+            foreach ((Int3 b, Int3 o) in joints[a])
+            {
+                cut.Add((b, o));
+                cut.Add((o, b));
+            }
+        }
+
+        var comps = new Dictionary<Int3, HashSet<Int3>>();
+        var numbers = new Dictionary<string, int>();
+        var infos = new Dictionary<Int3, MoverInfo>();
+        foreach (Int3 a in parts)
+        {
+            BlockDef def = Defs[a];
+            string kindName = def.Name.Split(" (")[0];
+            numbers[kindName] = numbers.TryGetValue(kindName, out int n) ? n + 1 : 1;
+            var info = new MoverInfo { Anchor = a, Def = def, Orientation = Cells[a].O, Number = numbers[kindName] };
+            infos[a] = info;
+            if (joints[a].Count == 0)
+            {
+                info.Stuck = $"{info.Name} has nothing built on its moving face, so it has nothing to move.";
+                continue;
+            }
+
+            var own = new HashSet<Int3>(Footprint.Cells(def, a, Cells[a].O));
+            var comp = new HashSet<Int3>();
+            var stack = new Stack<Int3>();
+            bool turret = false;
+            foreach ((_, Int3 o) in joints[a])
+                if (comp.Add(o)) stack.Push(o);
+            while (stack.Count > 0)
+            {
+                Int3 c = stack.Pop();
+                foreach (Int3 d in Int3.Directions)
+                {
+                    Int3 nb = c + d;
+                    if (comp.Contains(nb) || !Cells.ContainsKey(nb) || cut.Contains((c, nb)) || !Joined(c, nb)) continue;
+                    if (SectionOf.TryGetValue(nb, out int sec) && Sections[sec].Kind is SectionKind.Turret or SectionKind.Gun)
+                    {
+                        turret = true;
+                        continue;
+                    }
+
+                    comp.Add(nb);
+                    stack.Push(nb);
+                }
+            }
+
+            if (comp.Overlaps(own))
+            {
+                info.Stuck = $"{info.Name} can't move: what's built on it is also joined to the rest of the design.";
+                continue;
+            }
+
+            if (turret)
+                Warnings.Add(new DesignWarning(Severity.Info, $"A turret or gun built on {info.Name} won't move with it yet; it stays with the rest."));
+            comps[a] = comp;
+        }
+
+        // Outermost first: a part whose own block rides on another part's section comes after that part.
+        var order = new List<Int3>();
+        var placed = new HashSet<Int3>();
+        while (order.Count < comps.Count)
+        {
+            bool progress = false;
+            foreach (Int3 a in comps.Keys)
+            {
+                if (placed.Contains(a)) continue;
+                bool ridesOnPending = comps.Any(kv => kv.Key != a && !placed.Contains(kv.Key) && kv.Value.Contains(a));
+                if (ridesOnPending) continue;
+                order.Add(a);
+                placed.Add(a);
+                progress = true;
+            }
+
+            if (!progress) break; // (two parts each riding on the other: a loop, left still)
+        }
+
+        foreach (Int3 a in order)
+        {
+            MoverInfo info = infos[a];
+            BlockDef def = info.Def;
+            int o = info.Orientation;
+            Vector3 node = BlockModels.For(def).Nodes.FirstOrDefault(x => x.Name == MotionSpec.Node).Position / Blueprint.CellSize;
+            info.Pivot = a.ToVector3() + Orientations.Apply(o, node);
+            info.Axis = def.Motion.Kind == MotionKind.Swing ? Orientations.Apply(o, Vector3.UnitX) : Orientations.Apply(o, Vector3.UnitY);
+            info.Parent = SectionOf.TryGetValue(a, out int p) ? p : 0;
+            int id = Sections.Count;
+            info.Section = id;
+            info.Cells = comps[a].Count;
+            (Int3 jb, Int3 jo) = joints[a][0];
+            Sections.Add(new SectionInfo
+            {
+                Id = id, Kind = SectionKind.Mover, Parent = info.Parent, Root = jo, Attach = jb, Pivot = info.Pivot, Axis = info.Axis,
+                MoverIndex = Movers.Count, Slide = def.Motion.Kind == MotionKind.Slide ? def.Motion.Max / Blueprint.CellSize : 0f,
+                Joints = joints[a].Select(j => (j.Out, j.Block)).ToList(),
+            });
+            foreach (Int3 c in comps[a]) SectionOf[c] = id;
+            Movers.Add(info);
+        }
+
+        // What each part carries: everything in its section and in the sections of the parts riding on it.
+        foreach (Int3 anchor in Anchors)
+        {
+            if (!SectionOf.TryGetValue(anchor, out int sec)) continue;
+            float kg = Defs[anchor].MassKg;
+            for (int x = sec; x > 0; x = Sections[x].Parent)
+                if (Sections[x].MoverIndex >= 0)
+                    Movers[Sections[x].MoverIndex].CarriedKg += kg;
+        }
+
+        foreach (MoverInfo m in Movers.Where(m => m.Overloaded))
+            Warnings.Add(new DesignWarning(Severity.Warning,
+                $"{m.Name} carries {Tonnes(m.CarriedKg)} but can only move {Tonnes(m.Def.Motion.LoadKg)}: it won't budge. Use a heavier part, or build lighter on it."));
+
+        // The ones that can't move are listed too (last), so the builder can say why.
+        foreach (Int3 a in parts.Where(x => !comps.ContainsKey(x) || !placed.Contains(x)))
+        {
+            MoverInfo info = infos[a];
+            info.Stuck ??= $"{info.Name} can't move: it rides on a part that rides on it.";
+            Movers.Add(info);
+            Warnings.Add(new DesignWarning(info.Stuck.Contains("nothing built") ? Severity.Info : Severity.Warning, info.Stuck));
+        }
+    }
+
+    private static string Tonnes(float kg) => kg < 1000f ? $"{kg:0} kg" : $"{kg / 1000f:0.#} t";
 
     private void FindDisconnected()
     {

@@ -18,6 +18,9 @@ public enum ControlUse
 
     /// <summary>Each press moves it a step (a ship's telegraph).</summary>
     Steps,
+
+    /// <summary>One key each way: it moves while you hold a key and stops where you let go (moving parts).</summary>
+    TwoKeys,
 }
 
 /// <summary>
@@ -38,7 +41,18 @@ public sealed class ControlDef
     /// <summary>For a pair, what each of its keys does ("Astern", "Ahead").</summary>
     public string[] Labels;
 
+    /// <summary>The game's keys for each action (before the design sets its own).</summary>
+    public string[][] DefaultKeys;
+
+    /// <summary>The ways its keys can work, when there's a choice (moving parts: toggle, hold or two keys).</summary>
+    public ControlUse[] Modes = Array.Empty<ControlUse>();
+
+    /// <summary>For a moving part's control, which of the design's <see cref="VehicleAnalysis.Movers"/> it works.</summary>
+    public int MoverIndex = -1;
+
     public bool IsPair => Actions.Length == 2;
+
+    public string[] DefaultFor(int slot) => DefaultKeys != null && slot < DefaultKeys.Length ? DefaultKeys[slot] : Array.Empty<string>();
 }
 
 /// <summary>
@@ -135,20 +149,106 @@ public static class Controls
         ControlUse.Hold => "Works while you hold the key.",
         ControlUse.Press => "Each press does it once.",
         ControlUse.Toggle => "Each press switches it on or off.",
+        ControlUse.TwoKeys => "One key each way: it moves while you hold a key and stops where you let go.",
         _ => "Each press moves it one step.",
     };
 
+    /// <summary>How a moving part's key works, said for moving parts.</summary>
+    public static string DescribeMover(ControlUse use) => use switch
+    {
+        ControlUse.Toggle => "Each press moves it all the way out, and the next brings it back.",
+        ControlUse.Hold => "It moves out while you hold the key and goes back when you let go.",
+        _ => Describe(use),
+    };
+
     /// <summary>The order categories show in.</summary>
-    public static readonly string[] Categories = { "Drive", "Helm", "Flight", "Weapons", "Systems", "Driving" };
+    public static readonly string[] Categories = { "Drive", "Helm", "Flight", "Weapons", "Moving parts", "Systems", "Driving" };
+
+    private static string[] DefaultOf(string action) => Defaults.TryGetValue(action, out string[] d) ? d : Array.Empty<string>();
 
     private static ControlDef One(string action, string name, string cat, ControlUse use, string what) =>
-        new() { Id = action, Name = name, Category = cat, Use = use, What = what, Actions = new[] { action } };
+        new() { Id = action, Name = name, Category = cat, Use = use, What = what, Actions = new[] { action }, DefaultKeys = new[] { DefaultOf(action) } };
 
     private static ControlDef Pair(string id, string name, string cat, ControlUse use, string what, string a, string la, string b, string lb) =>
-        new() { Id = id, Name = name, Category = cat, Use = use, What = what, Actions = new[] { a, b }, Labels = new[] { la, lb } };
+        new()
+        {
+            Id = id, Name = name, Category = cat, Use = use, What = what, Actions = new[] { a, b }, Labels = new[] { la, lb },
+            DefaultKeys = new[] { DefaultOf(a), DefaultOf(b) },
+        };
+
+    /// <summary>The keys moving parts get unless the design says otherwise: the number keys for parts that go out and back, pairs of bracket-row keys for turntables.</summary>
+    private static readonly string[] MoverKeys = { "Key4", "Key5", "Key6", "Key7", "Key8", "Key9", "Key0" };
+    private static readonly (string, string)[] MoverPairs = { ("Bracketleft", "Bracketright"), ("Comma", "Period"), ("Semicolon", "Apostrophe"), ("Minus", "Equal") };
+
+    /// <summary>A control for each moving part that can move, keyed by where the part is.</summary>
+    private static void AddMovers(List<ControlDef> list, VehicleAnalysis a, Blueprint bp)
+    {
+        int single = 0, pair = 0;
+        for (int i = 0; i < a.Movers.Count; i++)
+        {
+            MoverInfo m = a.Movers[i];
+            if (m.Stuck != null) continue;
+            MotionSpec spec = m.Def.Motion;
+            bool spin = spec.Kind == MotionKind.Spin;
+            ControlUse[] modes = spin ? new[] { ControlUse.TwoKeys } : new[] { ControlUse.Toggle, ControlUse.Hold, ControlUse.TwoKeys };
+            string one = !spin && single < MoverKeys.Length ? MoverKeys[single++] : null;
+            (string, string)? two = spin && pair < MoverPairs.Length ? MoverPairs[pair++] : null;
+            ControlUse use = ModeOf(bp, m.ControlId, modes);
+            string[] labels = spec.Kind switch
+            {
+                MotionKind.Spin => new[] { "Left", "Right" },
+                MotionKind.Slide => new[] { "Lower", "Raise" },
+                _ => new[] { "Back", "Over" },
+            };
+            string what = spec.Kind switch
+            {
+                MotionKind.Swing => $"Swings what's built on it round its pin, up to {spec.Max:0}° either way ({m.Cells} blocks).",
+                MotionKind.Slide => $"Pushes what's built on it out by up to {spec.Max:0.##} m ({m.Cells} blocks).",
+                _ => $"Turns what's built on it all the way round ({m.Cells} blocks).",
+            };
+            string[] none = Array.Empty<string>();
+            var c = new ControlDef
+            {
+                Id = m.ControlId, Name = m.Name, Category = "Moving parts", Use = use, What = what, Modes = modes, MoverIndex = i,
+            };
+            if (use == ControlUse.TwoKeys)
+            {
+                c.Actions = new[] { m.ControlId + "-", m.ControlId + "+" };
+                c.Labels = labels;
+                c.DefaultKeys = new[] { two.HasValue ? new[] { two.Value.Item1 } : none, two.HasValue ? new[] { two.Value.Item2 } : one != null ? new[] { one } : none };
+            }
+            else
+            {
+                c.Actions = new[] { m.ControlId + "+" };
+                c.DefaultKeys = new[] { one != null ? new[] { one } : none };
+            }
+
+            list.Add(c);
+        }
+    }
+
+    /// <summary>How a control's keys work on this design: its own choice if it made one the control allows, else the first allowed.</summary>
+    public static ControlUse ModeOf(Blueprint bp, string id, ControlUse[] allowed) =>
+        bp?.ControlModes != null && bp.ControlModes.TryGetValue(id, out string s) && Enum.TryParse(s, out ControlUse u) && Array.IndexOf(allowed, u) >= 0
+            ? u
+            : allowed[0];
+
+    /// <summary>Picks how a control's keys work on a design (its first choice: nothing saved).</summary>
+    public static void SetMode(Blueprint bp, ControlDef c, ControlUse use)
+    {
+        if (c.Modes.Length == 0 || Array.IndexOf(c.Modes, use) < 0) return;
+        if (use == c.Modes[0])
+        {
+            bp.ControlModes?.Remove(c.Id);
+            if (bp.ControlModes is { Count: 0 }) bp.ControlModes = null;
+            return;
+        }
+
+        (bp.ControlModes ??= new Dictionary<string, string>())[c.Id] = use.ToString();
+    }
 
     /// <summary>The controls a design has: driving it (by how it moves), its weapons and systems, and the camera.</summary>
-    public static List<ControlDef> For(VehicleAnalysis a)
+    public static List<ControlDef> For(VehicleAnalysis a, Blueprint bp = null)
     {
         var list = new List<ControlDef>();
         switch (a.Mode)
@@ -198,6 +298,7 @@ public static class Controls
         if (a.Missiles.Count > 0) list.Add(One("missile", "Missile", "Weapons", ControlUse.Press, "Launches a missile at the locked target."));
         if (a.BombRacks.Count > 0) list.Add(One("bomb", "Bomb", "Weapons", ControlUse.Press, "Drops a bomb."));
         if (a.Kit.SmokeLaunchers > 0) list.Add(One("smoke", "Smoke", "Weapons", ControlUse.Press, "Fires the smoke launchers."));
+        AddMovers(list, a, bp);
 
         if (a.Kit.Headlights + a.Kit.Searchlights > 0) list.Add(One("lights", "Lights", "Systems", ControlUse.Toggle, "Headlights and searchlights on or off."));
         if (a.Kit.DozerBlades > 0) list.Add(One("blade", "Dozer blade", "Systems", ControlUse.Toggle, "Lowers the blade to dig, raises it to push earth."));
@@ -212,6 +313,25 @@ public static class Controls
     public static IReadOnlyList<string> KeysOf(Blueprint bp, string action) =>
         bp?.Controls != null && bp.Controls.TryGetValue(action, out List<string> keys) ? keys
         : Defaults.TryGetValue(action, out string[] d) ? d : Array.Empty<string>();
+
+    /// <summary>The keys one of a control's actions is on for this design: its own, or the control's defaults.</summary>
+    public static IReadOnlyList<string> KeysOf(Blueprint bp, ControlDef c, int slot) =>
+        bp?.Controls != null && bp.Controls.TryGetValue(c.Actions[slot], out List<string> keys) ? keys : c.DefaultFor(slot);
+
+    /// <summary>Sets one of a control's actions' keys (back to its defaults: nothing saved).</summary>
+    public static void SetKeys(Blueprint bp, ControlDef c, int slot, IEnumerable<string> keys)
+    {
+        List<string> list = keys.Where(k => !string.IsNullOrEmpty(k)).Distinct().ToList();
+        string action = c.Actions[slot];
+        if (c.DefaultFor(slot).SequenceEqual(list))
+        {
+            bp.Controls?.Remove(action);
+            if (bp.Controls is { Count: 0 }) bp.Controls = null;
+            return;
+        }
+
+        (bp.Controls ??= new Dictionary<string, List<string>>())[action] = list;
+    }
 
     /// <summary>Sets an action's keys on a design (back to the game's: nothing saved).</summary>
     public static void SetKeys(Blueprint bp, string action, IEnumerable<string> keys)
@@ -250,7 +370,7 @@ public static class Controls
         var u = new KeyUse { Key = key };
         foreach (ControlDef c in controls)
             for (int i = 0; i < c.Actions.Length; i++)
-                if (KeysOf(bp, c.Actions[i]).Contains(key))
+                if (KeysOf(bp, c, i).Contains(key))
                     u.Controls.Add((c, i));
         GameWide.TryGetValue(key, out u.GameWide);
         u.Taken = bp?.TakenKeys?.Contains(key) == true;
@@ -271,12 +391,12 @@ public static class Controls
 
     /// <summary>Every key on this design that clashes, and with what.</summary>
     public static List<KeyUse> Clashes(Blueprint bp, IReadOnlyList<ControlDef> controls) =>
-        controls.SelectMany(c => c.Actions).Distinct().SelectMany(a => KeysOf(bp, a)).Distinct()
+        controls.SelectMany(c => Enumerable.Range(0, c.Actions.Length).SelectMany(i => KeysOf(bp, c, i))).Distinct()
             .Select(k => Use(bp, controls, k)).Where(u => u.Clash).ToList();
 
     /// <summary>The keys a control is on that clash.</summary>
     public static List<string> ClashingKeys(Blueprint bp, IReadOnlyList<ControlDef> controls, ControlDef c) =>
-        c.Actions.SelectMany(a => KeysOf(bp, a)).Distinct().Where(k => Use(bp, controls, k).Clash).ToList();
+        Enumerable.Range(0, c.Actions.Length).SelectMany(i => KeysOf(bp, c, i)).Distinct().Where(k => Use(bp, controls, k).Clash).ToList();
 
     /// <summary>Keys nothing on this design uses and no vehicle shares, to suggest.</summary>
     public static List<string> FreeKeys(Blueprint bp, IReadOnlyList<ControlDef> controls)
@@ -302,6 +422,13 @@ public static class Controls
             "Mouse:Left" => "LMB", "Mouse:Right" => "RMB", "Mouse:Middle" => "MMB", "Mouse:WheelUp" => "Wheel ↑", "Mouse:WheelDown" => "Wheel ↓",
             _ => key,
         };
+    }
+
+    /// <summary>One of a control's actions' keys as one short label ("W / ↑"), or "–" when it has none.</summary>
+    public static string LabelOf(Blueprint bp, ControlDef c, int slot)
+    {
+        IReadOnlyList<string> keys = KeysOf(bp, c, slot);
+        return keys.Count == 0 ? "–" : string.Join(" / ", keys.Select(Label));
     }
 
     /// <summary>An action's keys as one short label ("W / ↑"), or "–" when it has none.</summary>

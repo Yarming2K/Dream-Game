@@ -140,8 +140,7 @@ public partial class Builder : Node3D
 
         /// <summary>A change to the design's keys (see BuilderControls): all of them before and after.</summary>
         public bool IsControls;
-        public Dictionary<string, List<string>> ControlsBefore, ControlsAfter;
-        public List<string> TakenBefore, TakenAfter;
+        public KeyState KeysBefore, KeysAfter;
     }
 
     private readonly Stack<List<Change>> _undo = new();
@@ -533,8 +532,7 @@ public partial class Builder : Node3D
 
             if (ch.IsControls)
             {
-                if (redo) SetControlsState(ch.ControlsAfter, ch.TakenAfter);
-                else SetControlsState(ch.ControlsBefore, ch.TakenBefore);
+                SetControlsState(redo ? ch.KeysAfter : ch.KeysBefore);
                 continue;
             }
 
@@ -577,13 +575,9 @@ public partial class Builder : Node3D
         _zoneSel = null;
         SetZones(bp.Zones);
         _role = bp.Role;
-        var keysBefore = ControlsState();
-        changes.Add(new Change
-        {
-            IsControls = true, ControlsBefore = keysBefore.Keys, TakenBefore = keysBefore.Taken,
-            ControlsAfter = bp.Controls?.ToDictionary(kv => kv.Key, kv => kv.Value.ToList()), TakenAfter = bp.TakenKeys?.ToList(),
-        });
-        SetControlsState(bp.Controls, bp.TakenKeys);
+        KeyState keysAfter = KeyState.Of(bp);
+        changes.Add(new Change { IsControls = true, KeysBefore = ControlsState(), KeysAfter = keysAfter });
+        SetControlsState(keysAfter);
         if (recordUndo) Commit(changes);
         _name = bp.Name;
         if (_nameEdit != null) _nameEdit.Text = _name;
@@ -600,7 +594,7 @@ public partial class Builder : Node3D
         bp.Shapes = _shapes.Count > 0 ? _shapes.Values.OrderBy(sh => sh.Id).Select(sh => sh.Clone()).ToList() : null;
         bp.Zones = _zones.Count > 0 ? CloneZones() : null;
         bp.Role = _role;
-        (bp.Controls, bp.TakenKeys) = ControlsState();
+        ControlsState().ApplyTo(bp);
         return bp;
     }
 

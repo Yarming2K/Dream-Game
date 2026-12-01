@@ -186,6 +186,7 @@ public partial class VehicleBody
         if (SeatAlive(PlayerSeat)) PlayerSeat.Occupant = Occupant.Ai;
         PlayerSeat = null;
         PlayerInput = default;
+        ReleaseMovers();
         _crewStamp++;
     }
 
@@ -209,6 +210,7 @@ public partial class VehicleBody
         if (PlayerSeat == null || SeatAlive(PlayerSeat)) return;
         PlayerSeat = null;
         PlayerInput = default;
+        ReleaseMovers();
         _crewStamp++;
         PlayerSeatDestroyed?.Invoke();
     }

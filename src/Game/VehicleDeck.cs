@@ -37,11 +37,11 @@ public partial class VehicleBody
     private (VehicleBody Host, Int3 Cell, BlockInstance Block) DeckUnder(Transform3D xf)
     {
         Vector3 from = xf * CenterOfMass, to = from - xf.Basis.Orthonormalized().Y * (CenterOfMass.Y - (Analysis.Min.Y - 1.5f) * Conv.CS + 1f);
-        _deckQuery ??= new PhysicsRayQueryParameters3D { CollisionMask = GridRegistry.Layers.All, Exclude = new Godot.Collections.Array<Rid> { GetRid() } };
+        _deckQuery ??= new PhysicsRayQueryParameters3D { CollisionMask = GridRegistry.Layers.All, Exclude = OwnRids() };
         _deckQuery.From = from;
         _deckQuery.To = to;
         Godot.Collections.Dictionary hit = GetWorld3D().DirectSpaceState.IntersectRay(_deckQuery);
-        if (hit.Count == 0 || hit["collider"].AsGodotObject() is not VehicleBody host || host.Model == null) return (null, default, null);
+        if (hit.Count == 0 || HostOf(hit["collider"].AsGodotObject()) is not VehicleBody host || host.Model == null) return (null, default, null);
         // Just inside the face that was hit, in the ship's own grid.
         Vector3 local = host.GlobalTransform.AffineInverse() * (hit["position"].AsVector3() - hit["normal"].AsVector3() * (Conv.CS * 0.3f));
         Int3 cell = CellAt(local);

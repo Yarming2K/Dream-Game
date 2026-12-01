@@ -233,6 +233,7 @@ public partial class VehicleBody : RigidBody3D, IGridHost
         }
 
         v.SetupGuns();
+        v.SetupMovers();
         v.SetupSeats();
         v.SetupNaval();
         v.SetupAir();
@@ -524,6 +525,7 @@ public partial class VehicleBody : RigidBody3D, IGridHost
         }
 
         UpdateEngineSound();
+        MoverTick(dt);
         View.SyncColliders();
         MarkerTick();
     }
@@ -605,7 +607,7 @@ public partial class VehicleBody : RigidBody3D, IGridHost
         if (_wheelQuery == null)
             _wheelQuery = new PhysicsRayQueryParameters3D
             {
-                CollisionMask = GridRegistry.Layers.All, Exclude = new Godot.Collections.Array<Rid> { GetRid() },
+                CollisionMask = GridRegistry.Layers.All, Exclude = OwnRids(),
             };
         int contacts = 0, leftTracks = 0, rightTracks = 0, trackContacts = 0;
         foreach (WheelRt w in Wheels)

@@ -30,6 +30,7 @@ public static class Repair
             if (b.Section == section) return true;
             Section sb = g.Sections[b.Section];
             if ((s.Root == cell && s.Attach == n) || (sb.Root == n && sb.Attach == cell)) return true;
+            if (s.Joints?.Contains((cell, n)) == true || sb.Joints?.Contains((n, cell)) == true) return true;
         }
 
         return false;

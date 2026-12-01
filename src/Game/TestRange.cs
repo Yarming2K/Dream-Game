@@ -628,7 +628,7 @@ public partial class TestRange : Node3D
         if (_keysSet && now == _keysFor) return;
         _keysFor = now;
         _keysSet = true;
-        GameInput.ApplyDesign(now?.Blueprint);
+        GameInput.ApplyDesign(now?.Blueprint, now?.Analysis);
     }
 
     private void EnterVehicle(VehicleBody v, SeatRole? role, SeatRt exact = null)
@@ -655,7 +655,7 @@ public partial class TestRange : Node3D
         if (v != _camFor) _dist = v.IsAir ? Mathf.Max(13f, v.Radius * 1.6f + 8f) : v.Radius > 15f ? v.Radius * 1.3f : 13f;
         _camFor = v;
         _arm.ClearExcludedObjects();
-        _arm.AddExcludedObject(v.GetRid());
+        foreach (Rid own in v.OwnRids()) _arm.AddExcludedObject(own);
         _follow = v.GlobalTransform * v.CenterOfMass + Vector3.Up * 2f;
         _pivot.GlobalPosition = _follow;
         Vector3 f = -v.GlobalTransform.Basis.Z;
@@ -665,6 +665,10 @@ public partial class TestRange : Node3D
         Big(_remote ? $"Flying {v.DisplayName} by remote" : $"{Crew.Name(seat.Role)} seat");
         // The first time in each kind of machine: how to drive it.
         if (seat.Role == SeatRole.Driver && !v.IsBuilding) _tutorial?.ShowTip(v.IsAir ? "aircraft" : v.IsNaval ? "ship" : "vehicle");
+        // Its moving parts and their keys (they work from any seat).
+        var parts = Controls.For(v.Analysis, v.Blueprint).Where(c => c.MoverIndex >= 0)
+            .Select(c => $"{c.Name} {string.Join(" ", Enumerable.Range(0, c.Actions.Length).Select(i => Controls.LabelOf(v.Blueprint, c, i)))}").ToList();
+        if (parts.Count > 0) AddFeed($"[color={Ui.Hex(Ui.Info)}]MOVING PARTS  ·  {string.Join("  ·  ", parts)}[/color]", true);
     }
 
     private void ExitVehicle(bool silent = false)
@@ -824,7 +828,7 @@ public partial class TestRange : Node3D
         {
             bool driving = _mount.PlayerSeat?.Role == SeatRole.Driver;
             PhysicsDirectSpaceState3D space = GetWorld3D().DirectSpaceState;
-            var exclude = new Godot.Collections.Array<Rid> { _mount.GetRid() };
+            Godot.Collections.Array<Rid> exclude = _mount.OwnRids();
             Vector3 o = _cam.GlobalPosition;
             Vector3 d = -_cam.GlobalTransform.Basis.Z;
             Godot.Collections.Dictionary hit = space.IntersectRay(PhysicsRayQueryParameters3D.Create(
@@ -852,6 +856,10 @@ public partial class TestRange : Node3D
                 Stick = captured ? _stick : Vector2.Zero,
                 Rudder = captured && driving && direct ? Input.GetAxis("steer_left", "steer_right") : 0f,
             };
+            // Moving parts work from any seat you're in.
+            if (captured && _mount.MoverInput() is { } moverSay) Big(moverSay);
+            else if (!captured) _mount.ReleaseMovers();
+
             if (captured && driving && _mount.IsSubmarine)
             {
                 if (Input.IsActionPressed("dive")) _mount.ChangeDepth(3f, dt);

@@ -63,8 +63,10 @@ public sealed class InteriorParts
             if (b.Def.Kind != BlockKind.Door) continue;
             var size = new Vector3(b.Def.Size.X, b.Def.Size.Y, b.Def.Size.Z) * Conv.CS;
             var shut = new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(size.X - 0.2f, size.Y - 0.14f, 0.14f) } };
-            _host.Body.AddChild(shut);
-            shut.Transform = _host.View.SectionToBody(b.Section) * new Transform3D(Conv.BlockTransform(b.Cell, b.Orientation).Basis, b.Center.G() * Conv.CS);
+            // (On a moving part, the door's on the part's own body, in its frame.)
+            _host.View.BodyOf(b.Section).AddChild(shut);
+            var local = new Transform3D(Conv.BlockTransform(b.Cell, b.Orientation).Basis, b.Center.G() * Conv.CS);
+            shut.Transform = _host.View.SectionBody(b.Section) != null ? local : _host.View.SectionToBody(b.Section) * local;
             _doors.Add(new DoorRt { Block = b, Panel = _host.View.VisualOf(b)?.GetNodeOrNull<Node3D>("Panel"), Shut = shut, Width = size.X - 0.2f });
         }
 

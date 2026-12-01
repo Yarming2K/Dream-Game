@@ -25,9 +25,10 @@ public static class Conv
     /// <summary>A section's turn around its pivot, relative to its parent section.</summary>
     public static Transform3D SectionLocal(Section s)
     {
-        if (s.Kind == SectionKind.Hull || s.Angle == 0f) return Transform3D.Identity;
-        var basis = new Basis(s.Axis.G().Normalized(), s.Angle);
+        if (s.Kind == SectionKind.Hull || s.Angle == 0f && s.Shift == System.Numerics.Vector3.Zero) return Transform3D.Identity;
+        // A turn round the pivot, then any slide (a piston's or lift rail's push).
+        var basis = s.Angle == 0f ? Basis.Identity : new Basis(s.Axis.G().Normalized(), s.Angle);
         Vector3 p = s.Pivot.G() * CS;
-        return new Transform3D(basis, p - basis * p);
+        return new Transform3D(basis, p - basis * p + s.Shift.G() * CS);
     }
 }

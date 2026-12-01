@@ -73,6 +73,25 @@ public sealed partial class GridView
     private readonly float? _waterline;
     private readonly Transform3D[] _toBody;
     private bool _toBodyDirty = true;
+
+    /// <summary>
+    /// For each section that a moving part moves: a body of its own that follows the section (so moving it never makes
+    /// the physics engine rebuild the vehicle's whole shape, and whatever stands on it is carried along). Null for the
+    /// rest, whose colliders are on <see cref="Body"/>.
+    /// </summary>
+    private readonly AnimatableBody3D[] _sectionBodies;
+
+    /// <summary>The physics body a section's colliders are on.</summary>
+    public PhysicsBody3D BodyOf(int section) => _sectionBodies[section] ?? Body;
+
+    /// <summary>A section's moving-part body, or null.</summary>
+    public AnimatableBody3D SectionBody(int section) => _sectionBodies[section];
+
+    /// <summary>The moving-part bodies' ids, for rays that should pass through the machine's own parts.</summary>
+    public IEnumerable<Rid> SectionBodyRids => _sectionBodies.Where(b => b != null).Select(b => b.GetRid());
+
+    /// <summary>Where a collider goes on its body: on a section's own body it's in the section's frame, else the body's.</summary>
+    private Transform3D OnBody(int section, Transform3D local) => _sectionBodies[section] != null ? local : SectionToBody(section) * local;
     private ulong _bodyFrame = ulong.MaxValue;
     private Transform3D _bodyXf;
 
@@ -136,6 +155,7 @@ public sealed partial class GridView
             _bigCollision[s.Id] = s.Cells.Count > 0 && ColliderBoxes.IsBig(s.Min, s.Max);
         _heavyCollision = _bigCollision.Any(x => x);
         _toBody = new Transform3D[model.Sections.Count];
+        _sectionBodies = new AnimatableBody3D[model.Sections.Count];
         foreach (Section s in model.Sections)
         {
             var node = new Node3D { Name = $"{s.Kind}{s.Id}" };
@@ -143,6 +163,29 @@ public sealed partial class GridView
             parent.AddChild(node);
             node.Transform = Conv.SectionLocal(s);
             _sections[s.Id] = node;
+            if (s.Kind == SectionKind.Mover)
+            {
+                // Not synced to physics: synced, Godot only follows the body's own moves, and it would be left behind
+                // when the vehicle drives off. Unsynced, it follows every change to where it is, the vehicle's moves
+                // included, and the physics engine still moves it as a kinematic body (carrying what's on it).
+                var sb = new AnimatableBody3D
+                {
+                    Name = $"MoverBody{s.Id}", SyncToPhysics = false, CollisionLayer = body.CollisionLayer, CollisionMask = body.CollisionMask,
+                };
+                sb.SetMeta("vehicle", body);
+                node.AddChild(sb);
+                _sectionBodies[s.Id] = sb;
+            }
+        }
+
+        // A moving section never pushes the rest of its own machine, or another moving section of it.
+        var bodies = _sectionBodies.Where(x => x != null).ToList();
+        foreach (AnimatableBody3D sb in bodies)
+        {
+            sb.AddCollisionExceptionWith(body);
+            body.AddCollisionExceptionWith(sb);
+            foreach (AnimatableBody3D other in bodies)
+                if (other != sb) sb.AddCollisionExceptionWith(other);
         }
 
         SetupLod(shareKey, lod);
@@ -231,8 +274,8 @@ public sealed partial class GridView
         else if (b.Def.HasCollider)
         {
             nodes.Collider = new CollisionShape3D { Shape = BlockVisuals.ShapeOf(b.Def) };
-            nodes.Collider.Transform = SectionToBody(b.Section) * Conv.BlockTransform(b.Cell, b.Orientation);
-            Body.AddChild(nodes.Collider);
+            nodes.Collider.Transform = OnBody(b.Section, Conv.BlockTransform(b.Cell, b.Orientation));
+            BodyOf(b.Section).AddChild(nodes.Collider);
         }
 
         if (nodes.Visual != null || nodes.Collider != null) _nodes[b] = nodes;
@@ -246,7 +289,7 @@ public sealed partial class GridView
             if (n.Visual != null && GodotObject.IsInstanceValid(n.Visual)) n.Visual.QueueFree();
             if (n.Collider != null && GodotObject.IsInstanceValid(n.Collider))
             {
-                Body.RemoveChild(n.Collider);
+                n.Collider.GetParent()?.RemoveChild(n.Collider);
                 n.Collider.QueueFree();
             }
         }
@@ -569,7 +612,7 @@ public sealed partial class GridView
         foreach ((CollisionShape3D shape, _) in g.Colliders)
         {
             if (!GodotObject.IsInstanceValid(shape)) continue;
-            Body.RemoveChild(shape);
+            shape.GetParent()?.RemoveChild(shape);
             shape.QueueFree();
         }
 
@@ -579,14 +622,14 @@ public sealed partial class GridView
             if (b.Alive)
                 solid.AddRange(b.Cells);
         if (solid.Count == 0) return;
-        Transform3D toBody = SectionToBody(g.Section);
+        PhysicsBody3D onto = BodyOf(g.Section);
         foreach ((Int3 min, Int3 size) in ColliderBoxes.Merge(solid))
         {
             Vector3 extent = new Vector3(size.X, size.Y, size.Z) * Conv.CS;
             Vector3 center = (min.G() + new Vector3(size.X - 1, size.Y - 1, size.Z - 1) * 0.5f) * Conv.CS;
             var local = new Transform3D(Basis.Identity, center);
-            var shape = new CollisionShape3D { Shape = new BoxShape3D { Size = extent }, Transform = toBody * local };
-            Body.AddChild(shape);
+            var shape = new CollisionShape3D { Shape = new BoxShape3D { Size = extent }, Transform = OnBody(g.Section, local) };
+            onto.AddChild(shape);
             g.Colliders.Add((shape, local));
         }
     }
@@ -606,6 +649,17 @@ public sealed partial class GridView
         for (int s = id; s >= 0; s = Model.Sections[s].Parent)
             t = Conv.SectionLocal(Model.Sections[s]) * t;
         return t;
+    }
+
+    /// <summary>Poses a moving part's section: a turn (radians) round its axis through its pivot, and a slide (cells).</summary>
+    public void SetPose(int sectionId, float angle, System.Numerics.Vector3 shift)
+    {
+        Section s = Model.Sections[sectionId];
+        if (s.Angle == angle && s.Shift == shift) return;
+        s.Angle = angle;
+        s.Shift = shift;
+        _sections[sectionId].Transform = Conv.SectionLocal(s);
+        _toBodyDirty = true;
     }
 
     public void SetAngle(int sectionId, float angle)
@@ -690,6 +744,8 @@ public sealed partial class GridView
         {
             bool parentDirty = s.Parent >= 0 && dirty[s.Parent];
             if (s.Kind == SectionKind.Hull && !force) continue;
+            // (A moving part's section has a body of its own that follows it.)
+            if (_sectionBodies[s.Id] != null) continue;
             if (!force && !parentDirty && MathF.Abs(s.Angle - _syncedAngle[s.Id]) < Mathf.DegToRad(3f)) continue;
             dirty[s.Id] = true;
             _syncedAngle[s.Id] = s.Angle;

@@ -9,6 +9,9 @@ public enum SectionKind
     Hull,
     Turret,
     Gun,
+
+    /// <summary>What's built on a moving part (a hinge, piston, lift rail or turntable): it swings, slides or turns with it.</summary>
+    Mover,
 }
 
 /// <summary>Anything that can answer "what shape is in this cell?" for raycasts.</summary>
@@ -71,6 +74,15 @@ public sealed class Section : ICellShapeLookup
     public Vector3 Pivot;
     public Vector3 Axis = Vector3.UnitY;
     public float Angle;
+
+    /// <summary>How far a sliding section has moved (in cells, in the parent's frame): a piston's or lift rail's push.</summary>
+    public Vector3 Shift;
+
+    /// <summary>The furthest a sliding section can be pushed out (cells), for how far the machine can reach.</summary>
+    public float Slide;
+
+    /// <summary>A moving part's section: every (own cell, parent cell) pair that joins it to its part, beside Root and Attach.</summary>
+    public HashSet<(Int3, Int3)> Joints;
 
     public readonly Dictionary<Int3, BlockInstance> Cells = new();
     public Int3 Min;
@@ -223,13 +235,13 @@ public sealed class GridModel
     /// <summary>How far a turning section's pivot can get from the origin, through the sections it rides on.</summary>
     private float PivotReach(Section s)
     {
-        float d = 0;
+        float d = s.Slide;
         Section at = s;
         for (int guard = 0; guard < Sections.Count; guard++)
         {
             if (at.Parent < 0 || at.Parent >= Sections.Count || Sections[at.Parent].Kind == SectionKind.Hull) break;
             Section up = Sections[at.Parent];
-            d += (at.Pivot - up.Pivot).Length();
+            d += (at.Pivot - up.Pivot).Length() + up.Slide;
             at = up;
         }
 
@@ -254,7 +266,8 @@ public sealed class GridModel
         if (a.Section == b.Section) return true;
         Section sa = Sections[a.Section];
         Section sb = Sections[b.Section];
-        return (sa.Root == ac && sa.Attach == bc) || (sb.Root == bc && sb.Attach == ac);
+        return (sa.Root == ac && sa.Attach == bc) || (sb.Root == bc && sb.Attach == ac) ||
+               sa.Joints?.Contains((ac, bc)) == true || sb.Joints?.Contains((bc, ac)) == true;
     }
 
     public bool AreJoined(BlockInstance a, BlockInstance b) => AreJoined(a, a.Cell, b, b.Cell);
@@ -269,7 +282,8 @@ public sealed class GridModel
             g.Sections.Add(new Section
             {
                 Id = si.Id, Kind = si.Kind, Parent = si.Parent, Root = si.Root, Attach = si.Attach,
-                Pivot = si.Pivot, Axis = si.Axis,
+                Pivot = si.Pivot, Axis = si.Axis, Slide = si.Slide,
+                Joints = si.Joints != null ? new HashSet<(Int3, Int3)>(si.Joints) : null,
             });
         }
 

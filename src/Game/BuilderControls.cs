@@ -242,30 +242,51 @@ public partial class Builder
 
     // ---------------------------------------------------------------- state
 
-    private (Dictionary<string, List<string>> Keys, List<string> Taken) ControlsState() =>
-        (_ctl.Controls?.ToDictionary(kv => kv.Key, kv => kv.Value.ToList()), _ctl.TakenKeys?.ToList());
-
-    private void SetControlsState(Dictionary<string, List<string>> keys, List<string> taken)
+    /// <summary>A copy of a design's keys: its own keys, the shared keys it took, and how its moving parts' keys work.</summary>
+    public sealed class KeyState
     {
-        _ctl.Controls = keys?.ToDictionary(kv => kv.Key, kv => kv.Value.ToList());
-        _ctl.TakenKeys = taken?.ToList();
+        public Dictionary<string, List<string>> Keys;
+        public List<string> Taken;
+        public Dictionary<string, string> Modes;
+
+        public static KeyState Of(Blueprint bp) => new()
+        {
+            Keys = bp.Controls?.ToDictionary(kv => kv.Key, kv => kv.Value.ToList()), Taken = bp.TakenKeys?.ToList(),
+            Modes = bp.ControlModes?.ToDictionary(kv => kv.Key, kv => kv.Value),
+        };
+
+        public void ApplyTo(Blueprint bp)
+        {
+            bp.Controls = Keys?.ToDictionary(kv => kv.Key, kv => kv.Value.ToList());
+            bp.TakenKeys = Taken?.ToList();
+            bp.ControlModes = Modes?.ToDictionary(kv => kv.Key, kv => kv.Value);
+        }
+    }
+
+    private KeyState ControlsState() => KeyState.Of(_ctl);
+
+    private void SetControlsState(KeyState s)
+    {
+        (s ?? new KeyState()).ApplyTo(_ctl);
         if (_controlsMode) RefreshControls();
     }
 
     /// <summary>Changes the design's keys as one undoable step.</summary>
     private void EditControls(Action<Blueprint> edit, string toast)
     {
-        var before = ControlsState();
+        KeyState before = ControlsState();
         edit(_ctl);
-        var after = ControlsState();
-        Commit(new List<Change>
-        {
-            new() { IsControls = true, ControlsBefore = before.Keys, TakenBefore = before.Taken, ControlsAfter = after.Keys, TakenAfter = after.Taken },
-        });
+        Commit(new List<Change> { new() { IsControls = true, KeysBefore = before, KeysAfter = ControlsState() } });
         if (toast != null) Toast(toast);
         Sfx.Play2D(this, SoundId.Tick, -6f);
         RefreshControls();
     }
+
+    /// <summary>How a control's keys work, as the screen says it.</summary>
+    private static string UseName(ControlUse u) => u switch
+    {
+        ControlUse.TwoKeys => "two keys", ControlUse.Steps => "steps", _ => u.ToString().ToLowerInvariant(),
+    };
 
     private ControlDef Picked => _ctlList.FirstOrDefault(c => c.Id == _ctlSel) ?? _ctlList.FirstOrDefault();
 
@@ -336,8 +357,8 @@ public partial class Builder
             return;
         }
 
-        string action = c.Actions[cap.Slot];
-        List<string> keys = Controls.KeysOf(_ctl, action).ToList();
+        int slot = cap.Slot;
+        List<string> keys = Controls.KeysOf(_ctl, c, slot).ToList();
         if (key == null)
         {
             if (cap.Index < keys.Count) keys.RemoveAt(cap.Index);
@@ -351,9 +372,9 @@ public partial class Builder
 
         _ctlInfoKey = key;
         string what = c.IsPair ? $"{c.Name} ({c.Labels[cap.Slot].ToLowerInvariant()})" : c.Name;
-        EditControls(bp => Controls.SetKeys(bp, action, keys), key == null ? $"{what}: key cleared." : $"{what}: {Controls.Label(key)}");
+        EditControls(bp => Controls.SetKeys(bp, c, slot, keys), key == null ? $"{what}: key cleared." : $"{what}: {Controls.Label(key)}");
         // A two-key control asks for its other direction when that has no key yet.
-        if (key != null && c.IsPair && cap.Slot == 0 && Controls.KeysOf(_ctl, c.Actions[1]).Count == 0) StartCapture(c.Id, 1, 0);
+        if (key != null && c.IsPair && slot == 0 && Controls.KeysOf(_ctl, c, 1).Count == 0) StartCapture(c.Id, 1, 0);
     }
 
     private void OnKeycap(string code)
@@ -387,7 +408,7 @@ public partial class Builder
     private void RefreshControls()
     {
         if (_ctlRows == null) return;
-        _ctlList = _analysis != null ? Controls.For(_analysis) : new List<ControlDef>();
+        _ctlList = _analysis != null ? Controls.For(_analysis, _ctl) : new List<ControlDef>();
         if (_ctlSel != null && _ctlList.All(c => c.Id != _ctlSel)) _ctlSel = null;
         RefreshCategories();
         RefreshRows();
@@ -464,7 +485,7 @@ public partial class Builder
         name.AddThemeFontOverride("font", Ui.BodyBoldFont);
         name.ClipText = true;
         names.AddChild(name);
-        names.AddChild(Ui.Label(c.Use.ToString().ToLowerInvariant() + (clash ? "  ·  clash" : ""), 11, clash ? Warn : Ui.Dim));
+        names.AddChild(Ui.Label(UseName(c.Use) + (clash ? "  ·  clash" : ""), 11, clash ? Warn : Ui.Dim));
         row.AddChild(names);
         HBoxContainer chips = Ui.Row(3);
         for (int slot = 0; slot < c.Actions.Length; slot++)
@@ -487,7 +508,7 @@ public partial class Builder
     /// <summary>A chip for each key one direction of a control is on (click to change it), and a "+" for another.</summary>
     private void AddChips(HBoxContainer box, ControlDef c, int slot, bool big)
     {
-        IReadOnlyList<string> keys = Controls.KeysOf(_ctl, c.Actions[slot]);
+        IReadOnlyList<string> keys = Controls.KeysOf(_ctl, c, slot);
         for (int i = 0; i <= keys.Count && i < 2; i++)
         {
             bool waiting = _capture is { } cap && cap.Id == c.Id && cap.Slot == slot && cap.Index == i;
@@ -527,7 +548,7 @@ public partial class Builder
         }
         else
         {
-            _ctlCard.AddChild(Ui.Caption($"{c.Category} · {c.Use}", Ui.Faint));
+            _ctlCard.AddChild(Ui.Caption($"{c.Category} · {UseName(c.Use)}", Ui.Faint));
             Label title = Ui.Label(c.Name, 22, Ui.Text);
             title.AddThemeFontOverride("font", Ui.HeadingBoldFont);
             _ctlCard.AddChild(title);
@@ -540,19 +561,46 @@ public partial class Builder
                 _ctlCard.AddChild(line);
             }
 
-            _ctlCard.AddChild(Ui.Wrapped(Controls.Describe(c.Use), 13, Ui.Dim));
+            if (c.Modes.Length > 1)
+            {
+                // How a moving part's keys work: one key out and back, held out, or a key each way.
+                HBoxContainer modes = Ui.Row(4);
+                modes.AddChild(Ui.Caption("Works", Ui.Dim));
+                foreach (ControlUse use in c.Modes)
+                {
+                    ControlUse u = use;
+                    Button m = Ui.Button(UseName(u), () => EditControls(bp => Controls.SetMode(bp, c, u), $"{c.Name}: {UseName(u)}."),
+                        Controls.DescribeMover(u), "Pill");
+                    m.AddThemeFontSizeOverride("font_size", 13);
+                    if (u == c.Use)
+                    {
+                        m.AddThemeColorOverride("font_color", Note);
+                        StyleBoxFlat on = Ui.Box(new Color(Note, 0.14f), 4, 8, Note, 1);
+                        m.AddThemeStyleboxOverride("normal", on);
+                        m.AddThemeStyleboxOverride("hover", on);
+                    }
+
+                    modes.AddChild(m);
+                }
+
+                _ctlCard.AddChild(modes);
+            }
+
+            _ctlCard.AddChild(Ui.Wrapped(c.MoverIndex >= 0 ? Controls.DescribeMover(c.Use) : Controls.Describe(c.Use), 13, Ui.Dim));
+            if (c.MoverIndex >= 0 && _analysis.Movers[c.MoverIndex] is { Overloaded: true } heavy)
+                _ctlCard.AddChild(Ui.Wrapped($"It carries {heavy.CarriedKg / 1000f:0.#} t and can only move {heavy.Def.Motion.LoadKg / 1000f:0.#} t: it won't budge.", 13, Warn));
             foreach (string key in Controls.ClashingKeys(_ctl, _ctlList, c)) _ctlCard.AddChild(ClashNote(c, key));
             HBoxContainer buttons = Ui.Row(6);
             bool isDefault = c.Actions.All(a => _ctl.Controls == null || !_ctl.Controls.ContainsKey(a));
             Button def = Ui.Button("Game default", () => EditControls(bp =>
             {
-                foreach (string a in c.Actions) Controls.SetKeys(bp, a, Controls.Defaults.TryGetValue(a, out string[] d) ? d : Array.Empty<string>());
+                for (int i = 0; i < c.Actions.Length; i++) Controls.SetKeys(bp, c, i, c.DefaultFor(i));
             }, $"{c.Name}: back to the game's keys."), "The keys the game gives it", "Pill");
             def.Disabled = isDefault;
             buttons.AddChild(def);
             buttons.AddChild(Ui.Button("Clear keys", () => EditControls(bp =>
             {
-                foreach (string a in c.Actions) Controls.SetKeys(bp, a, Array.Empty<string>());
+                for (int i = 0; i < c.Actions.Length; i++) Controls.SetKeys(bp, c, i, Array.Empty<string>());
             }, $"{c.Name}: no keys."), "Take every key off this control", "Pill"));
             _ctlCard.AddChild(buttons);
         }
@@ -560,7 +608,7 @@ public partial class Builder
         _ctlCard.AddChild(new HSeparator());
         _ctlCard.AddChild(Ui.Section("This design"));
         int clashes = _ctlList.Count(x => Controls.ClashingKeys(_ctl, _ctlList, x).Count > 0);
-        int unset = _ctlList.Count(x => x.Actions.All(a => Controls.KeysOf(_ctl, a).Count == 0));
+        int unset = _ctlList.Count(x => Enumerable.Range(0, x.Actions.Length).All(i => Controls.KeysOf(_ctl, x, i).Count == 0));
         _ctlCard.AddChild(Ui.Label($"{_ctlList.Count} controls  ·  {(clashes == 0 ? "no clashes" : $"{clashes} to sort out")}  ·  {unset} with no key", 13,
             clashes > 0 ? Warn : Ui.Dim));
         if (c != null)
@@ -588,6 +636,7 @@ public partial class Builder
         {
             bp.Controls = null;
             bp.TakenKeys = null;
+            bp.ControlModes = null;
         }, "Every control is back on the game's keys."), "Undo brings them back", "Pill"));
         _ctlCard.AddChild(Ui.Wrapped("The keys are saved with the design and work while you're in its seat. The striped keys on the keyboard " +
                                      "work the same in every vehicle. Open the vehicle's options (O) to check them while you drive.", 12, Ui.Faint));
@@ -601,8 +650,8 @@ public partial class Builder
         note.AddThemeStyleboxOverride("panel", Ui.Box(new Color(Warn, 0.12f), 4, 9, Warn, 1));
         VBoxContainer col = Ui.Column(6);
         note.AddChild(col);
-        int slot = Array.FindIndex(c.Actions, a => Controls.KeysOf(_ctl, a).Contains(key));
-        int index = slot >= 0 ? Controls.KeysOf(_ctl, c.Actions[slot]).ToList().IndexOf(key) : 0;
+        int slot = Enumerable.Range(0, c.Actions.Length).FirstOrDefault(i => Controls.KeysOf(_ctl, c, i).Contains(key), -1);
+        int index = slot >= 0 ? Controls.KeysOf(_ctl, c, slot).ToList().IndexOf(key) : 0;
         HFlowContainer buttons = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
         buttons.AddThemeConstantOverride("h_separation", 6);
         buttons.AddThemeConstantOverride("v_separation", 6);
@@ -619,7 +668,7 @@ public partial class Builder
             foreach (ControlDef o in others.Take(1))
                 buttons.AddChild(Ui.Button($"Take it from {o.Name}", () => EditControls(bp =>
                 {
-                    foreach (string a in o.Actions) Controls.SetKeys(bp, a, Controls.KeysOf(bp, a).Where(k => k != key).ToList());
+                    for (int i = 0; i < o.Actions.Length; i++) Controls.SetKeys(bp, o, i, Controls.KeysOf(bp, o, i).Where(k => k != key).ToList());
                 }, $"{Controls.Label(key)} works the {c.Name.ToLowerInvariant()} now."), null, "Pill"));
         }
 
@@ -631,7 +680,8 @@ public partial class Builder
     private void RefreshKeyboard()
     {
         ControlDef picked = Picked;
-        var pickedKeys = new HashSet<string>(picked?.Actions.SelectMany(a => Controls.KeysOf(_ctl, a)) ?? Enumerable.Empty<string>());
+        var pickedKeys = new HashSet<string>(picked == null ? Enumerable.Empty<string>()
+            : Enumerable.Range(0, picked.Actions.Length).SelectMany(i => Controls.KeysOf(_ctl, picked, i)));
         foreach ((string code, Button b) in _keycaps)
         {
             KeyUse u = Controls.Use(_ctl, _ctlList, code);

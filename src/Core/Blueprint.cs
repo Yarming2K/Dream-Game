@@ -85,6 +85,11 @@ public sealed class Blueprint
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string> TakenKeys { get; set; }
 
+    /// <summary>How each of its moving parts' keys work, where it isn't the first choice (control id to "Hold" or "TwoKeys").</summary>
+    [JsonPropertyName("modes")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string> ControlModes { get; set; }
+
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = false };
 
     public string ToJson() => JsonSerializer.Serialize(this, Options);
@@ -175,6 +180,12 @@ public sealed class Blueprint
 
         bp.TakenKeys = bp.TakenKeys?.Where(k => !string.IsNullOrWhiteSpace(k)).Distinct().ToList();
         if (bp.TakenKeys is { Count: 0 }) bp.TakenKeys = null;
+        if (bp.ControlModes != null)
+        {
+            foreach (string id in bp.ControlModes.Keys.ToList())
+                if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(bp.ControlModes[id])) bp.ControlModes.Remove(id);
+            if (bp.ControlModes.Count == 0) bp.ControlModes = null;
+        }
 
         foreach (string id in unknown) problems?.Add($"Unknown block type '{id}' was skipped.");
         bp.Blocks = kept;
@@ -228,6 +239,7 @@ public sealed class Blueprint
         c.Role = Role;
         c.Controls = Controls?.ToDictionary(kv => kv.Key, kv => kv.Value.ToList());
         c.TakenKeys = TakenKeys?.ToList();
+        c.ControlModes = ControlModes?.ToDictionary(kv => kv.Key, kv => kv.Value);
         return c;
     }
 }

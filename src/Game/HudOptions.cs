@@ -194,7 +194,7 @@ public partial class HudOptions : Control
     {
         _controlsFor = v;
         _controlsPanel?.QueueFree();
-        List<ControlDef> list = Controls.For(v.Analysis);
+        List<ControlDef> list = Controls.For(v.Analysis, v.Blueprint);
         int rows = (list.Count + 1) / 2;
         _controlsPanel = Section(58 + rows * 22, "CONTROLS · CHANGE THEM IN THE BUILDER", out VBoxContainer body);
         var grid = new GridContainer { Columns = 4, MouseFilter = MouseFilterEnum.Ignore };
@@ -204,8 +204,8 @@ public partial class HudOptions : Control
         foreach (ControlDef c in list)
         {
             string keys = c.IsPair
-                ? $"{Controls.LabelOf(v.Blueprint, c.Actions[0])}  ·  {Controls.LabelOf(v.Blueprint, c.Actions[1])}"
-                : Controls.LabelOf(v.Blueprint, c.Actions[0]);
+                ? $"{Controls.LabelOf(v.Blueprint, c, 0)}  ·  {Controls.LabelOf(v.Blueprint, c, 1)}"
+                : Controls.LabelOf(v.Blueprint, c, 0);
             grid.AddChild(Cell(c.Name.ToUpperInvariant(), GlassStyle.CyanDim, 132));
             grid.AddChild(Cell(keys, GlassStyle.Text, 100));
         }

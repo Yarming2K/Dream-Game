@@ -376,7 +376,7 @@ public partial class VehicleBody
     {
         PhysicsDirectSpaceState3D space = GetWorld3D().DirectSpaceState;
         var q = PhysicsRayQueryParameters3D.Create(comW, comW + Vector3.Down * 600f, GridRegistry.Layers.World | GridRegistry.Layers.Structures,
-            new Godot.Collections.Array<Rid> { GetRid() });
+            OwnRids());
         Godot.Collections.Dictionary hit = space.IntersectRay(q);
         float ground = hit.Count > 0 ? hit["position"].AsVector3().Y : -600f;
         float bottom = CenterOfMass.Y - (Analysis.Min.Y - 0.5f) * Conv.CS;
@@ -1085,7 +1085,7 @@ void fragment() {
         BlockInstance rack = Model.Instances.FirstOrDefault(b => b.Alive && b.Def.Kind == BlockKind.BombRack && b.AmmoUnits >= 1f);
         if (rack == null) return null;
         Vector3 p = View.BlockWorldPos(rack), v = LinearVelocity;
-        var exclude = new Godot.Collections.Array<Rid> { GetRid() };
+        Godot.Collections.Array<Rid> exclude = OwnRids();
         const float step = 0.1f;
         for (int i = 0; i < 400; i++)
         {

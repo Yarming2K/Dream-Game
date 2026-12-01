@@ -479,7 +479,7 @@ public static class BlockVisuals
         _ => Glow(new Color(p.GlowColor.X, p.GlowColor.Y, p.GlowColor.Z), p.GlowEnergy),
     };
 
-    private static Transform3D ToTransform(System.Numerics.Matrix4x4 m) =>
+    public static Transform3D ToTransform(System.Numerics.Matrix4x4 m) =>
         new(new Basis(new Vector3(m.M11, m.M12, m.M13), new Vector3(m.M21, m.M22, m.M23), new Vector3(m.M31, m.M32, m.M33)),
             new Vector3(m.M41, m.M42, m.M43));
 
@@ -577,7 +577,7 @@ public static class BlockVisuals
     public static bool IsAnimated(BlockDef def) =>
         def.IsWheelLike || def.Kind is BlockKind.AirPropeller or BlockKind.Rotor or BlockKind.LiftFan or BlockKind.ControlSurface or BlockKind.BombRack
             or BlockKind.JetEngine or BlockKind.JetNozzle or BlockKind.VlsCell or BlockKind.Door or BlockKind.Stabilizer or BlockKind.DozerBlade ||
-        BlockModels.Turns(def);
+        def.Motion != null || BlockModels.Turns(def);
 
     private static readonly Dictionary<string, List<(Mesh, Material, Transform3D)>> PartsCache = new();
     private static readonly Dictionary<string, List<(Mesh, Material, Transform3D, Paint)>> PaintedPartsCache = new();

@@ -179,7 +179,7 @@ public static partial class ExampleDesigns
     /// <summary>The example machines, front by front (menus list them this way).</summary>
     public static IReadOnlyList<(string Front, Blueprint[] Designs)> ByFront => new[]
     {
-        ("Land", new[] { Warden(), Vanguard(), Jackal(), Juggernaut(), Bulwark(), Hailstorm(), Skyguard(), PalisadeLauncher(), PalisadeRadar(), Mole() }),
+        ("Land", new[] { Warden(), Vanguard(), Jackal(), Juggernaut(), Bulwark(), Hailstorm(), Skyguard(), PalisadeLauncher(), PalisadeRadar(), Mole(), Mule() }),
         ("Sea", new[] { Corsair(), Trident(), Barracuda(), Colossus() }),
         ("Air", new[] { Shrike(), Kittiwake(), Swallow(), Tern(), Starling(), Shearwater(), Nightjar(), Halcyon(), Seraph(), Kestrel(), Falcon(), Lancer(), Hornet(), Wasp(), Zephyr() }),
     };
@@ -656,6 +656,57 @@ public static partial class ExampleDesigns
         d.Set(-2, 3, 3, "antenna");
         d.Set(-1, 5, -1, "hatch");
         return d.Build("Jackal (scout car)", "desert");
+    }
+
+    /// <summary>
+    /// Mule: a six-wheeled crane truck, the first machine built round moving parts. A tailgate on a hinge drops to a
+    /// ramp behind it, a crane boom on a turntable folds down over the cab for the road and lifts up to work, and a
+    /// searchlight rides up on a piston mast. Everything that moves stands clear of the rest by a cell: what's built on
+    /// a moving part may touch nothing but that part.
+    /// </summary>
+    public static Blueprint Mule()
+    {
+        var d = new Draft();
+        foreach (int x in new[] { -2, 2 })
+        {
+            d.Set(x, 0, -3, "wheel_steer");
+            d.Set(x, 0, 0, "wheel");
+            d.Set(x, 0, 2, "wheel");
+        }
+
+        d.Set(-1, 1, -3, "driver_seat");
+        d.Set(1, 1, -3, "fuel_tank");
+        d.Set(-1, 1, 2, "engine_small");
+        d.Set(1, 1, 2, "engine_small");
+        d.Set(0, 1, 2, "fuel_tank");
+
+        // The body: a sloped nose, sides, a closed back and a flat deck.
+        d.Fill(-2, 2, 0, 1, -4, -4, "armor_light_slope");
+        d.Fill(-2, -2, 1, 1, -3, 3, "armor_light");
+        d.Fill(2, 2, 1, 1, -3, 3, "armor_light");
+        d.Fill(-1, 1, 1, 1, 3, 3, "armor_light");
+        d.Fill(-2, 2, 0, 0, 3, 3, "armor_light");
+        d.Fill(-1, 1, 0, 1, -3, 2, "frame");
+        d.Fill(-2, 2, 2, 2, -3, 3, "armor_light");
+        d.Set(-2, 2, -4, "headlight");
+        d.Set(2, 2, -4, "headlight");
+
+        // Searchlight mast: a piston on the deck behind the cab lifts the light a metre.
+        d.Set(-1, 3, -2, "piston");
+        d.Set(-1, 4, -2, "searchlight");
+
+        // Crane: a turntable on the deck, a post on it, and a boom on a hinge that lies forward over the cab when
+        // folded and stands up when raised.
+        d.Set(0, 3, 1, "turntable");
+        d.Set(0, 4, 1, "armor_light");
+        d.Set(0, 5, 1, "hinge");
+        for (int z = 1; z >= -2; z--) d.Set(0, 6, z, "frame");
+
+        // Tailgate: a hinge on a stub behind the back wall, and a gate standing on it that drops back into a ramp.
+        d.Set(0, 0, 4, "armor_light");
+        d.Set(0, 0, 5, "hinge");
+        d.Fill(-1, 1, 1, 2, 5, 5, "armor_light");
+        return d.Build("Mule (crane truck)", "olive");
     }
 
     /// <summary>
