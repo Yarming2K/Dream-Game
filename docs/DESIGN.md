@@ -627,7 +627,10 @@ What still separates them from the real ones (for later passes): our fuselages a
 3b. **Detour: in-vehicle instruments and options** *(Ring, Glass and the options panel built; Fighter HUD, Gauges and Tactical later; see "In-vehicle instruments")*.
 4. **Campaign building**: industry and the planet war (milestones 4 and 5 below).
 5. **If we're in a good spot**: multiplayer (co-op first) and easier creation, somewhere between campaign planning and graphics pass 2.
-6. **Graphics pass 2: explosions, satisfying destruction and UI**, when the campaign starts to need more UI.
+6. **Graphics pass 2** *(scheduled by the owner; moved up to straight after the destruction pass)*: explosions, fire, smoke and debris to go with destruction, wrecks, water and sky (the passive movement parked earlier: ripples, wakes, drifting clouds), lighting and materials, and the far-away look the bigger world needs. Before the campaign, so its content is built to the new standard. The campaign's own screens are designed with the campaign.
+7. **Audio pass** *(scheduled by the owner)*: straight after graphics pass 2, so sounds are matched to the final pictures and events: engines by size and load, guns by calibre, hits and breakage by material, the moving parts' motors, the sea, wind and weather, distance, echo and muffling, a mix that stays readable in big battles, and the menus' sounds. Still to decide when it starts: keep building every sound in code, as now, or bring in recorded sounds.
+
+So the order from here: moving parts and the CONTROLS mode, the supercarrier, free-camera placement of big structures, the fleet screen, the optimization pass, destruction, graphics pass 2, the audio pass, then the bigger world and the campaign.
 
 ### Milestones
 
