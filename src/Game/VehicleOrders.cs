@@ -76,6 +76,8 @@ public partial class VehicleBody
     {
         if (shooter == null || shooter == this || shooter.Faction == Faction) return;
         if (!UnderFire) ReportUnderFire(shooter);
+        // Its side now knows the shooter is hostile (see the contact markers).
+        ContactBooks.HostileAct(Faction, shooter);
         LastAttacker = shooter;
         _lastAttackedAt = Time.GetTicksMsec() / 1000.0;
     }

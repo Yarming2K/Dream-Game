@@ -315,19 +315,7 @@ public partial class HudGlass : Control
             DrawPolyline(diamond, GlassStyle.Cyan, 2f, true);
         }
 
-        // Brackets round the locked target.
-        if (_lockOn)
-        {
-            const float b = 30f, l = 12f;
-            Color r = GlassStyle.Red;
-            foreach ((int sx, int sy) in new[] { (-1, -1), (1, -1), (1, 1), (-1, 1) })
-            {
-                var corner = _lockPos + new Vector2(sx * b, sy * b);
-                DrawPolyline(new[] { corner - new Vector2(sx * l, 0), corner, corner - new Vector2(0, sy * l) }, r, 2.4f);
-            }
-
-            DrawCircle(_lockPos, 3f, r);
-        }
+        // (The locked target's box is drawn by the contact markers: HudMarkers.)
     }
 
     // ------------------------------------------------------------------ the panels

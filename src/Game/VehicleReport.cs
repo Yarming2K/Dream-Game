@@ -183,6 +183,20 @@ public partial class VehicleBody
 
     // ---------- the label over it ----------
 
+    /// <summary>A one-character icon for what it's doing, for its tag over it and the map.</summary>
+    public string StatusGlyph => Activity switch
+    {
+        Doing.Moving => "▸",
+        Doing.Closing => "⌖",
+        Doing.Firing => "✸",
+        Doing.Escorting => "⛉",
+        Doing.Patrolling => "↻",
+        Doing.Stuck => "!",
+        Doing.Out => "✕",
+        Doing.Holding => "■",
+        _ => "·",
+    };
+
     /// <summary>The marker over the unit (set by whoever put it on the field), which the unit keeps up to date.</summary>
     public Label3D Marker;
 
@@ -201,18 +215,7 @@ public partial class VehicleBody
             return;
         }
 
-        string glyph = Activity switch
-        {
-            Doing.Moving => "▸",
-            Doing.Closing => "⌖",
-            Doing.Firing => "✸",
-            Doing.Escorting => "⛉",
-            Doing.Patrolling => "↻",
-            Doing.Stuck => "!",
-            Doing.Out => "✕",
-            Doing.Holding => "■",
-            _ => "·",
-        };
+        string glyph = StatusGlyph;
         Marker.Text = KnockedOut ? $"{Callsign}  ✕ knocked out" : $"{Callsign}  {glyph}\n{ActivityText}";
         Marker.Modulate = KnockedOut ? new Color(0.6f, 0.6f, 0.6f) : Stuck ? CommandLog.Warn : new Color(0.35f, 0.62f, 1f);
     }

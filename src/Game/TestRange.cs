@@ -45,6 +45,11 @@ public partial class TestRange : Node3D
     private Vector3? _bombImpact;
     private VehicleBody _lock;
 
+    /// <summary>What the radar is locking on to, and for how long it's held it in its cone (it locks after Contacts.RadarLockS).</summary>
+    private VehicleBody _lockOn;
+    private float _lockHeld;
+    private HudMarkers _markers;
+
     private Godot.Environment _env;
     private Atmosphere _atmosphere;
     private float _airFogDensity;
@@ -258,6 +263,7 @@ public partial class TestRange : Node3D
     public override void _ExitTree()
     {
         GameInput.ApplyDesign(null);
+        ContactBooks.Clear();
         WorldQuery.Reset();
         CommandLog.Posted -= OnReport;
     }
@@ -907,7 +913,16 @@ public partial class TestRange : Node3D
 
             _bombImpact = _mount.BombsLeft > 0 ? _mount.BombImpact(space) : null;
             bool radar = _mount.Analysis.Missiles.Any(m => m.Valid && m.Stats.Seeker == SeekerKind.Radar) && _mount.MissilesReady > 0;
-            _lock = radar ? VehicleBody.RadarLock(o, d, _mount.Faction, 25f, _mount.HasSams ? 6000f : 4000f) : null;
+            VehicleBody inCone = radar ? VehicleBody.RadarLock(o, d, _mount.Faction, 25f, _mount.HasSams ? 6000f : 4000f) : null;
+            // The radar takes a moment to lock: hold the target in its cone (a new target starts again).
+            if (inCone != _lockOn)
+            {
+                _lockOn = inCone;
+                _lockHeld = 0f;
+            }
+            else if (inCone != null) _lockHeld += dt;
+
+            _lock = inCone != null && _lockHeld >= Contacts.RadarLockS ? inCone : null;
 
             if (!_remote) _me.GlobalPosition = _mount.PlayerSeat != null ? _mount.SeatWorldPos(_mount.PlayerSeat) : _me.GlobalPosition;
             PredictImpacts(space, exclude);
@@ -918,6 +933,8 @@ public partial class TestRange : Node3D
             _torpedoQueued = _missileQueued = _bombQueued = _vtolQueued = _emergencyQueued = false;
             _bombImpact = null;
             _lock = null;
+            _lockOn = null;
+            _lockHeld = 0f;
         }
 
         _lookedAt = !Mounted && _me.Active && _me.Alive ? _me.LookedAtVehicle(5f) : null;
@@ -1482,6 +1499,10 @@ public partial class TestRange : Node3D
         root.AddChild(_reticle);
         _reticle.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
 
+        _markers = new HudMarkers();
+        root.AddChild(_markers);
+        _markers.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+
         _glass = new HudGlass { Visible = false };
         root.AddChild(_glass);
         _glass.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
@@ -1843,6 +1864,15 @@ public partial class TestRange : Node3D
             _footHud.Visible = false;
             return;
         }
+
+        _markers.Visible = !(_map != null && _map.Visible) && !Planning;
+        if (_markers.Visible)
+            _markers.Refresh(new MarkerFeed
+            {
+                Me = mounted ? _mount : null, Faction = mounted ? _mount.Faction : 0, Camera = _cam,
+                LockTarget = mounted && _lockOn != null && IsInstanceValid(_lockOn) ? _lockOn : null,
+                LockProgress = _lockHeld / Contacts.RadarLockS, Locked = _lock != null,
+            }, dt);
 
         if (glass)
             _glass.Refresh(new GlassFeed { Vehicle = _mount, Camera = _cam, Lock = _lock != null && IsInstanceValid(_lock) ? _lock : null, Alerts = VehicleAlerts(_mount) }, dt);

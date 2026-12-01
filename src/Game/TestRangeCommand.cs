@@ -151,7 +151,7 @@ public partial class TestRange
 
     /// <summary>
     /// Puts an AI unit on the field for one side, standing on the ground, floating on its waterline or in
-    /// the air, with a colored marker over it (blue yours, red the enemy's).
+    /// the air.
     /// </summary>
     private VehicleBody SpawnUnit(Blueprint bp, int faction, Vector3 pos, float yawDeg, VehicleAnalysis a = null)
     {
@@ -165,28 +165,7 @@ public partial class TestRange
         v.AiCrewActive = true;
         _ = v.Callsign; // numbered in the order they arrive
         AddChild(v);
-        // Fixed-size labels are drawn as if a metre away, so their pixel size is tiny: the diamond is about 3% of
-        // the screen's height and each line of text about 2%, near or far.
-        Vector3 over = Vector3.Up * ((a.Max.Y + 0.5f) * Conv.CS + 2f);
-        var diamond = new Label3D
-        {
-            Text = "◆", FontSize = 44, PixelSize = 0.0009f, FixedSize = true, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
-            Modulate = faction == 0 ? BlueTeam : RedTeam, OutlineSize = 8, Position = over, VerticalAlignment = VerticalAlignment.Top,
-            NoDepthTest = false,
-        };
-        v.AddChild(diamond);
-        if (faction == 0)
-        {
-            // Your units say who they are and what they're doing, just above their marker.
-            v.Marker = new Label3D
-            {
-                FontSize = 30, PixelSize = 0.0009f, FixedSize = true, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
-                Modulate = BlueTeam, OutlineSize = 8, OutlineModulate = new Color(0, 0, 0, 0.8f), VerticalAlignment = VerticalAlignment.Bottom,
-                Position = over, NoDepthTest = true, VisibilityRangeEnd = 900f, RenderPriority = 2,
-            };
-            v.AddChild(v.Marker);
-        }
-
+        // (What it is to you, and for your units what they're doing, is drawn by the contact markers: HudMarkers.)
         _drill.Add(v);
         return v;
     }

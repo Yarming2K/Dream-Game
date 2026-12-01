@@ -295,7 +295,7 @@ public partial class HudRing : Control
         DrawThreatsAndContacts();
         DrawWeapons(v, post);
         DrawDamage(v);
-        DrawLock();
+        // (The lock is drawn by the contact markers: HudMarkers.)
         DrawAlerts();
     }
 
