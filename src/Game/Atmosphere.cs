@@ -6,7 +6,7 @@ namespace DreamGame.Game;
 /// <summary>
 /// Time of day and weather on the range. A sky of its own (gradient, sun glow, clouds that drift, stars at night,
 /// the far sea below the horizon); the sun (or moon) moves and changes colour; fog, wind, wet ground and the sea
-/// follow the weather. F6 steps through the times of day, F7 through the weather; changes blend over a few
+/// follow the weather. F9 steps through the times of day, F10 through the weather; changes blend over a few
 /// seconds. The ground, paint, trees and sea read three shared settings (wetness, wind, sea_state).
 /// </summary>
 public partial class Atmosphere : Node3D

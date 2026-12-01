@@ -187,7 +187,7 @@ public partial class TestRange : Node3D
         _env = Scenery.AddSkyAndSun(this, true);
         _airFogDensity = _env.FogDensity;
         _airFogColor = _env.FogLightColor;
-        // Time of day and weather (F6, F7): its own sky, the sun or moon, fog, wind, rain.
+        // Time of day and weather (F9, F10): its own sky, the sun or moon, fog, wind, rain.
         _atmosphere = new Atmosphere { Name = "Atmosphere" };
         AddChild(_atmosphere);
         foreach (Node n in GetChildren())
@@ -1655,8 +1655,8 @@ public partial class TestRange : Node3D
         _liveChip.AddThemeConstantOverride("outline_size", 6);
 
         Label hint = Ui.Small(InWorld
-            ? "F1 help   ·   E get in / out   ·   M map: go anywhere   ·   O vehicle options   ·   F torpedo / missile   ·   B bomb   ·   F6 time of day   ·   F7 weather   ·   F3 performance   ·   Tab builder"
-            : "F1 help   ·   E get in / out   ·   M tactical map   ·   P plan a zone   ·   F torpedo / missile   ·   B bomb   ·   L live fire   ·   F8 battle drill   ·   F3 performance   ·   Tab builder");
+            ? "F1 help   ·   E get in / out   ·   M map: go anywhere   ·   O vehicle options   ·   F torpedo / missile   ·   B bomb   ·   F9 time of day   ·   F10 weather   ·   F3 performance   ·   Tab builder"
+            : "F1 help   ·   E get in / out   ·   M tactical map   ·   P plan a zone   ·   F torpedo / missile   ·   B bomb   ·   L live fire   ·   F11 battle drill   ·   F3 performance   ·   Tab builder");
         root.AddChild(hint);
         hint.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft);
         hint.GrowVertical = Control.GrowDirection.Begin;
@@ -1721,8 +1721,8 @@ public partial class TestRange : Node3D
             "L live fire: the parked vehicles' crews shoot back · T reset targets · Backspace respawn · Tab builder · Esc free the mouse\n" +
             "P plans a zone on the ground: drag out a runway, helipad, apron, hangar, vehicle park or berth, pick its surface, Enter builds it (the ground is levelled and the thing appears)\n" +
             "M tactical map (fleet command), from a vehicle with a command console or at the command post by the depot: pick units, right click to attack, escort or move them in formation; J jumps into one; Deploy calls more in\n" +
-            "F8 battle drill: two armies (about 100 vehicles; again for about 200, again to clear) fight across the range · F3 performance readout · F4 full-resolution 3D on or off\n" +
-            "F6 time of day (morning, noon, evening, night) · F7 weather (clear, overcast, rain, fog)\n" +
+            "F11 battle drill: two armies (about 100 vehicles; again for about 200, again to clear) fight across the range · F3 performance readout · F4 full-resolution 3D on or off\n" +
+            "F9 time of day (morning, noon, evening, night) · F10 weather (clear, overcast, rain, fog)\n" +
             "[color=#73f27f]PEN[/color] got through · [color=#ff6b61]NO PEN[/color] armor stopped it (angled armor counts as thicker) · " +
             "[color=#ffcc66]RICOCHET[/color] bounced off a steep angle";
         helpCol.AddChild(text);

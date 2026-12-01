@@ -5,8 +5,8 @@ using Godot;
 namespace DreamGame.Game;
 
 /// <summary>
-/// The battle drill (F8): two whole armies, blue (your side) and red, spawned on the range to fight each
-/// other, for seeing how a big battle runs on your PC. Press F8 again for the big drill (about twice as
+/// The battle drill (F11): two whole armies, blue (your side) and red, spawned on the range to fight each
+/// other, for seeing how a big battle runs on your PC. Press F11 again for the big drill (about twice as
 /// many, with a battleship on each side), and once more to clear it away. Tanks advance until they have
 /// a target in range, then stop and shoot; patrol boats close in at sea; planes circle overhead and
 /// helicopters hang back. You can drive any blue vehicle (walk up and press E).
@@ -127,7 +127,7 @@ public partial class TestRange
                 _drillQueue.Enqueue(("Hornet", side, new Vector3((i - helis / 2f) * 30f, 45f, side == 0 ? 205f : -170f), side == 0 ? 0f : 180f));
         }
 
-        Big(big ? "BIG BATTLE DRILL: about 200 vehicles (F8 again to clear)" : "BATTLE DRILL: about 100 vehicles (F8 for the big one)");
+        Big(big ? "BIG BATTLE DRILL: about 200 vehicles (F11 again to clear)" : "BATTLE DRILL: about 100 vehicles (F11 for the big one)");
         AddFeed($"[color={Ui.Hex(Ui.Dim)}]F3 shows the performance readout. Blue is your side: walk up to any blue vehicle and press E to take it.[/color]", true);
     }
 

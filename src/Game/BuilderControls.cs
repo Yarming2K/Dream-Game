@@ -108,7 +108,7 @@ public partial class Builder
     {
         (string Code, float W, bool Mod)[][] rows =
         {
-            new[] { ("Escape", 1f, false), ("", 0.8f, false), ("F1", 1f, false), ("F2", 1f, false), ("F3", 1f, false), ("F4", 1f, false), ("", 0.5f, false), ("F5", 1f, false), ("F6", 1f, false), ("F7", 1f, false), ("F8", 1f, false) },
+            new[] { ("Escape", 1f, false), ("", 0.8f, false), ("F1", 1f, false), ("F2", 1f, false), ("F3", 1f, false), ("F4", 1f, false), ("", 0.5f, false), ("F5", 1f, false), ("F6", 1f, false), ("F7", 1f, false), ("F8", 1f, false), ("", 0.5f, false), ("F9", 1f, false), ("F10", 1f, false), ("F11", 1f, false), ("F12", 1f, false) },
             new[] { ("Quoteleft", 1f, false), ("Key1", 1f, false), ("Key2", 1f, false), ("Key3", 1f, false), ("Key4", 1f, false), ("Key5", 1f, false), ("Key6", 1f, false), ("Key7", 1f, false), ("Key8", 1f, false), ("Key9", 1f, false), ("Key0", 1f, false), ("Minus", 1f, false), ("Equal", 1f, false), ("Backspace", 1.8f, false) },
             new[] { ("Tab", 1.4f, false), ("Q", 1f, false), ("W", 1f, false), ("E", 1f, false), ("R", 1f, false), ("T", 1f, false), ("Y", 1f, false), ("U", 1f, false), ("I", 1f, false), ("O", 1f, false), ("P", 1f, false), ("Bracketleft", 1f, false), ("Bracketright", 1f, false), ("Backslash", 1.4f, false) },
             new[] { ("Caps", 1.7f, true), ("A", 1f, false), ("S", 1f, false), ("D", 1f, false), ("F", 1f, false), ("G", 1f, false), ("H", 1f, false), ("J", 1f, false), ("K", 1f, false), ("L", 1f, false), ("Semicolon", 1f, false), ("Apostrophe", 1f, false), ("Enter", 2.1f, false) },

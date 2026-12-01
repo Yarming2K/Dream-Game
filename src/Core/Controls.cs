@@ -127,15 +127,18 @@ public static class Controls
         ["Escape"] = "Menu", ["Tab"] = "Builder", ["E"] = "Get in / out", ["M"] = "Tactical map", ["O"] = "Vehicle options",
         ["P"] = "Plan a zone", ["L"] = "Live fire (range)", ["T"] = "Targets (range)", ["R"] = "Recover (range)",
         ["Backspace"] = "Respawn", ["Key1"] = "Driver's seat", ["Key2"] = "Gunner's seat", ["Key3"] = "Commander's seat",
-        ["F1"] = "Help", ["F3"] = "Performance", ["F4"] = "Render scale", ["F6"] = "Time of day", ["F7"] = "Weather", ["F8"] = "Battle drill",
+        ["F1"] = "Help", ["F3"] = "Performance", ["F4"] = "Render scale", ["F9"] = "Time of day", ["F10"] = "Weather", ["F11"] = "Battle drill",
     };
+
+    // (Not F5 to F8: run from the Godot editor, those are its own run, run scene, pause and stop keys, and it catches
+    // them before the game does. F8 used to start the battle drill and stopped the game instead.)
 
     /// <summary>The game-wide actions and the key each is on (the game takes a design's taken keys off these while you drive it).</summary>
     public static readonly IReadOnlyDictionary<string, string> GameWideActions = new Dictionary<string, string>
     {
         ["interact"] = "E", ["to_builder"] = "Tab", ["tactical_map"] = "M", ["vehicle_options"] = "O", ["zone_planner"] = "P",
         ["live_fire"] = "L", ["reset_targets"] = "T", ["recover"] = "R", ["respawn"] = "Backspace", ["help"] = "F1",
-        ["perf_overlay"] = "F3", ["render_scale"] = "F4", ["time_of_day"] = "F6", ["weather"] = "F7", ["battle_drill"] = "F8",
+        ["perf_overlay"] = "F3", ["render_scale"] = "F4", ["time_of_day"] = "F9", ["weather"] = "F10", ["battle_drill"] = "F11",
     };
 
     /// <summary>
