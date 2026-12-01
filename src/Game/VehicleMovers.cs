@@ -112,6 +112,34 @@ public partial class VehicleBody
         }
     }
 
+    /// <summary>For scripted runs (the movers benchmark): sends a part out or back, or sets which way a turntable turns.</summary>
+    public void SetMover(int index, bool outward, float drive = 0f)
+    {
+        if (index < 0 || index >= _movers.Length || _movers[index] is not { } rt) return;
+        rt.Out = outward;
+        rt.Drive = drive;
+    }
+
+    /// <summary>
+    /// For checking: the furthest any moving section's body is, in the physics engine, from where its section is drawn
+    /// (m), measured at its origin and at points 3 m out along each axis. A body that follows properly is at most a
+    /// physics step behind; one left behind drifts away by metres.
+    /// </summary>
+    public float MoverDrift()
+    {
+        float worst = 0f;
+        foreach (MoverRt rt in _movers)
+        {
+            if (rt == null || View.SectionBody(rt.Info.Section) is not { } body) continue;
+            Transform3D physics = PhysicsServer3D.BodyGetState(body.GetRid(), PhysicsServer3D.BodyState.Transform).AsTransform3D();
+            Transform3D drawn = View.SectionGlobal(rt.Info.Section);
+            foreach (Vector3 p in new[] { Vector3.Zero, new Vector3(3, 0, 0), new Vector3(0, 3, 0), new Vector3(0, 0, 3) })
+                worst = Mathf.Max(worst, (physics * p).DistanceTo(drawn * p));
+        }
+
+        return worst;
+    }
+
     private void MoverTick(float dt)
     {
         foreach (MoverRt rt in _movers)

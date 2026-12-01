@@ -856,8 +856,9 @@ public partial class TestRange : Node3D
                 Stick = captured ? _stick : Vector2.Zero,
                 Rudder = captured && driving && direct ? Input.GetAxis("steer_left", "steer_right") : 0f,
             };
-            // Moving parts work from any seat you're in.
-            if (captured && _mount.MoverInput() is { } moverSay) Big(moverSay);
+            // Moving parts work from any seat you're in. (A scripted benchmark drives the machine and its parts itself.)
+            if (Bench.Active) BenchDrive();
+            else if (captured && _mount.MoverInput() is { } moverSay) Big(moverSay);
             else if (!captured) _mount.ReleaseMovers();
 
             if (captured && driving && _mount.IsSubmarine)

@@ -69,6 +69,83 @@ public partial class TestRange
         }
 
         if (Bench.Scene == "jet" && Mounted) _mount.SetAirThrottle(0.9f);
+
+        if (Bench.Scene == "movers")
+        {
+            if (Bench.Seconds < 50f) Bench.Seconds = 50f;
+            // Each part at the end of its move, the drive, and the tailgate lowered at the end.
+            foreach (int s in new[] { 7, 10, 12, 14, 17, 24, 30, 34, 42, 47 }) _benchShotAt.Add(s);
+            _dist = 16f;
+        }
+    }
+
+    // ---------- The movers scene ----------
+
+    private float _benchDrift, _benchDriftSpeed, _benchTopSpeed, _benchHeightBefore = float.NaN, _benchHeightAfter = float.NaN;
+    private readonly List<string> _benchNotes = new();
+
+    /// <summary>
+    /// The movers scene's script, each physics step: the tailgate drops (5 s), the crane turns right for 4 s with its
+    /// boom still lying flat, so the turn shows (7.5 s), the boom lifts (12 s), the searchlight mast rises (14.5 s); the
+    /// tailgate comes back up (18 s); the truck drives in circles with the crane up (20 to 36 s), stops, and lowers
+    /// its tailgate standing still (40 s).
+    /// Measures how far the moving sections' bodies get from where they're drawn, and whether the lowered tailgate
+    /// lifts the truck.
+    /// </summary>
+    private void BenchDrive()
+    {
+        if (Bench.Scene != "movers" || _benchDone || !Mounted) return;
+        float t = _benchT;
+        int Find(string name) => _mount.Analysis.Movers.FindIndex(m => m.Name == name);
+        int tail = Find("Hinge 1"), mast = Find("Piston 1"), boom = Find("Hinge 2"), turn = Find("Turntable 1");
+        _mount.SetMover(tail, t >= 5f && t < 18f || t >= 40f);
+        _mount.SetMover(turn, false, t >= 7.5f && t < 11.5f ? 1f : 0f);
+        _mount.SetMover(boom, t >= 12f);
+        _mount.SetMover(mast, t >= 14.5f);
+
+        bool drive = t >= 20f && t < 36f;
+        VehicleControls c = _mount.PlayerInput;
+        c.Throttle = drive ? 0.8f : 0f;
+        c.Steer = drive && t >= 24f ? 0.5f : 0f;
+        c.Brake = !drive;
+        _mount.PlayerInput = c;
+
+        float speed = _mount.LinearVelocity.Length();
+        _benchTopSpeed = Mathf.Max(_benchTopSpeed, speed);
+        float gap = _mount.MoverDrift();
+        if (gap > _benchDrift)
+        {
+            _benchDrift = gap;
+            _benchDriftSpeed = speed;
+        }
+
+        if (t >= 39f && float.IsNaN(_benchHeightBefore)) _benchHeightBefore = _mount.GlobalPosition.Y;
+        if (t >= 44f && float.IsNaN(_benchHeightAfter)) _benchHeightAfter = _mount.GlobalPosition.Y;
+        if (t >= 45f && _benchNotes.Count == 0) NoteMovers();
+    }
+
+    /// <summary>What the movers scene found, for movers.txt and the summary.</summary>
+    private void NoteMovers()
+    {
+        _benchNotes.Add("Moving parts (each should be at the end of its travel; the crane turned 240° right, which reads as 120):");
+        foreach (VehicleBody.MoverRt rt in _mount.Movers)
+        {
+            if (rt == null) continue;
+            string unit = rt.Spec.Kind == MotionKind.Slide ? " m" : "°";
+            bool spin = rt.Spec.Kind == MotionKind.Spin;
+            bool ok = spin ? Mathf.Abs(Mathf.Wrap(rt.Travel - 120f, -180f, 180f)) < 5f : Mathf.Abs(rt.Travel - rt.Spec.Max) < 0.02f * Mathf.Max(1f, rt.Spec.Max);
+            _benchNotes.Add($"  {rt.Info.Name}: at {rt.Travel:0.##}{unit} (wanted {(spin ? 120f : rt.Spec.Max):0.##}{unit}) {(ok ? "OK" : "CHECK")}");
+        }
+
+        // A body that follows its section is at most a step or two behind it: at speed v, v/60 m a step.
+        float allowed = Mathf.Max(0.35f, 3f * _benchDriftSpeed / 60f);
+        _benchNotes.Add($"Moving sections vs where they're drawn: worst gap {_benchDrift:0.00} m, at {_benchDriftSpeed * 3.6f:0} km/h " +
+                        $"(allowed {allowed:0.00} m) {(_benchDrift <= allowed ? "OK" : "CHECK: a moving part's body isn't following the vehicle")}");
+        _benchNotes.Add($"Top speed in the drive: {_benchTopSpeed * 3.6f:0} km/h {(_benchTopSpeed > 3f ? "OK" : "CHECK: the truck barely moved")}");
+        float rise = _benchHeightAfter - _benchHeightBefore;
+        _benchNotes.Add($"Truck height change when the tailgate went down standing still: {rise:+0.000;-0.000} m " +
+                        $"{(Mathf.Abs(rise) < 0.05f ? "OK" : "CHECK: the truck may be resting on its own tailgate")}");
+        File.WriteAllLines(Path.Combine(_benchDir, "movers.txt"), _benchNotes);
     }
 
     /// <summary>Runs before the camera is placed each frame: steers the scene, then measures.</summary>
@@ -114,6 +191,10 @@ public partial class TestRange
             case "drill" or "bigdrill" or "idle":
                 _yaw += dt * 0.08f;
                 _pitch = -0.12f;
+                break;
+            case "movers":
+                _yaw += dt * 0.15f;
+                _pitch = -0.28f;
                 break;
         }
 
@@ -260,6 +341,8 @@ public partial class TestRange
             s.AppendLine("Average per frame: " + string.Join(" · ", Perf.Names.Select((n, i) => $"{n} {_benchRows.Average(r => r.perf[i]):0.00} ms")));
             if (worst.heavy != "") s.AppendLine($"Heaviest near the camera then: {worst.heavy}");
         }
+
+        foreach (string note in _benchNotes) s.AppendLine(note);
 
         File.WriteAllText(Path.Combine(_benchDir, "summary.txt"), s.ToString());
         GD.Print("[bench] done\n" + s);

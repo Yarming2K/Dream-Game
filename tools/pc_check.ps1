@@ -5,7 +5,7 @@
 # Run from the repository folder. Builds the game, imports its assets, runs the benchmark scenes one after
 # another (each in its own game window, each with a time limit), and writes everything to check\report.md:
 # the summaries, the averages from each run's CSV, every error line the game printed, and where the screenshots
-# are (copied into check\shots). -Quick runs just the look and idle scenes.
+# are (copied into check\shots). -Quick runs just the look, idle and movers scenes.
 param(
     [string]$Godot = "",
     [switch]$Quick
@@ -49,9 +49,11 @@ $runs = @(
     @("fog", "idle", 30, "--weather=fog"),
     @("deck", "deck", 50, ""),
     @("drill", "drill", 60, ""),
-    @("bigdrill", "bigdrill", 60, "")
+    @("bigdrill", "bigdrill", 60, ""),
+    @("movers", "movers", 50, ""),
+    @("look-mule", "look", 30, "--design=Mule")
 )
-if ($Quick) { $runs = $runs | Where-Object { $_[1] -in @("look", "idle") } }
+if ($Quick) { $runs = $runs | Where-Object { $_[1] -in @("look", "idle", "movers") } }
 
 $report.Add("`n## Runs")
 foreach ($r in $runs) {

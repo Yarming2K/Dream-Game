@@ -18,6 +18,9 @@ namespace DreamGame.Game;
 /// <item>look: the camera circles one machine close up (--design=Warden by default) and takes screenshots all
 /// round, for checking how things look.</item>
 /// <item>village: the Warden at the village crossroads, the camera circling wide to take in the houses.</item>
+/// <item>movers: the Mule works each moving part in turn (see <c>TestRange.BenchDrive</c>), drives in circles with its crane raised and turned, then
+/// lowers its tailgate standing still; movers.txt says whether each part got where it should, how far the moving
+/// sections' bodies strayed from where they're drawn, and whether the lowered tailgate lifted the truck.</item>
 /// </list>
 /// </summary>
 public static class Bench
@@ -31,7 +34,7 @@ public static class Bench
 
     public static bool Active => Scene != null;
 
-    public static readonly string[] Scenes = { "idle", "deck", "jet", "drill", "bigdrill", "look", "village" };
+    public static readonly string[] Scenes = { "idle", "deck", "jet", "drill", "bigdrill", "look", "village", "movers" };
 
     public static void Parse(string[] args)
     {
@@ -69,7 +72,7 @@ public static class Bench
     /// <summary>The design the scene starts in.</summary>
     public static Blueprint Design()
     {
-        string name = DesignName ?? Scene switch { "deck" => "Colossus", "jet" => "Falcon", _ => "Warden" };
+        string name = DesignName ?? Scene switch { "deck" => "Colossus", "jet" => "Falcon", "movers" => "Mule", _ => "Warden" };
         return ExampleDesigns.All.First(b => b.Name.StartsWith(name, StringComparison.Ordinal));
     }
 
