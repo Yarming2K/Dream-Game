@@ -535,6 +535,161 @@ public static class BlockModels
                 k.Glow(new Vector3(0.12f, 0.035f, 0.02f), Cyan, 1.5f, new Vector3(0, 0.33f, -0.155f));
                 break;
 
+            case BlockKind.Hinge:
+            {
+                // A knuckle hinge: a bolted base with two outer knuckles on cheeks (the right one inside the drive's
+                // housing), the pin across the middle, and on the moving node the middle knuckle and the top plate that
+                // carries what's built on it.
+                k.Bevel(new Vector3(0.48f, 0.05f, 0.38f), Paint.SelfDark, new Vector3(0, -0.225f, 0), 0.012f);
+                foreach (float x in new[] { -0.17f, 0.17f })
+                    foreach (float z in new[] { -0.14f, 0.14f })
+                        k.Cyl(0.017f, 0.02f, Paint.Steel, new Vector3(x, -0.19f, z), sides: 6);
+                foreach (float x in new[] { -0.19f, 0.19f })
+                {
+                    k.Bevel(new Vector3(0.084f, 0.2f, 0.17f), Paint.Self, new Vector3(x, -0.11f, 0), 0.015f);
+                    k.Cyl(0.085f, 0.09f, Paint.Self, new Vector3(x, 0, 0), AlongX, sides: 22);
+                }
+
+                k.Cyl(0.105f, 0.055f, Paint.SelfDark, new Vector3(0.21f, 0, 0), AlongX, sides: 22);
+                k.Rod(new Vector3(0.225f, -0.06f, 0.09f), new Vector3(0.225f, -0.19f, 0.15f), 0.012f, Paint.Dark, 6);
+                k.Cyl(0.032f, 0.48f, Paint.Steel, Vector3.Zero, AlongX, sides: 12);
+                foreach (float x in new[] { -0.243f, 0.243f }) k.Cyl(0.045f, 0.014f, Paint.Steel, new Vector3(x, 0, 0), AlongX, sides: 6);
+                k.Node = k.AddNode(MotionSpec.Node, Vector3.Zero);
+                k.Cyl(0.085f, 0.27f, Paint.Self, Vector3.Zero, AlongX, sides: 22);
+                k.Bevel(new Vector3(0.24f, 0.19f, 0.17f), Paint.Self, new Vector3(0, 0.11f, 0), 0.015f);
+                k.Bevel(new Vector3(0.48f, 0.05f, 0.48f), Paint.SelfDark, new Vector3(0, 0.225f, 0), 0.012f);
+                foreach (float x in new[] { -0.19f, 0.19f })
+                    foreach (float z in new[] { -0.19f, 0.19f })
+                        k.Cyl(0.017f, 0.02f, Paint.Steel, new Vector3(x, 0.255f, z), sides: 6);
+                k.Node = -1;
+                break;
+            }
+
+            case BlockKind.Piston:
+            {
+                // The barrel on its flange with its oil line, then telescoping tubes inside it, each on a node of its own
+                // (each slides out its share of the stroke), and the chromed rod and the top plate on the moving node.
+                k.Bevel(new Vector3(0.46f, 0.05f, 0.46f), Paint.SelfDark, new Vector3(0, -0.225f, 0), 0.012f);
+                k.Cyl(0.175f, 0.404f, Paint.Self, new Vector3(0, -0.002f, 0), sides: 28);
+                foreach (float y in new[] { -0.17f, 0.185f }) k.Torus(0.175f, 0.016f, Paint.SelfDark, new Vector3(0, y, 0));
+                k.Cyl(0.03f, 0.07f, Paint.Steel, new Vector3(0.19f, -0.12f, 0), AlongX, sides: 8);
+                k.Rod(new Vector3(0.215f, -0.12f, 0), new Vector3(0.215f, -0.19f, 0.15f), 0.012f, Paint.Dark, 6);
+                int stages = def.Motion?.Stages ?? 2;
+                for (int i = 1; i <= stages; i++)
+                {
+                    k.Node = k.AddNode("Stage" + i, Vector3.Zero);
+                    float r = 0.175f - 0.035f * i, lift = 0.004f * i;
+                    k.Cyl(r, 0.38f, Paint.Self, new Vector3(0, lift, 0), sides: 24);
+                    k.Cyl(r + 0.012f, 0.025f, Paint.Steel, new Vector3(0, 0.19f + lift, 0), sides: 24);
+                }
+
+                k.Node = k.AddNode(MotionSpec.Node, Vector3.Zero);
+                k.Cyl(0.068f, 0.39f, Paint.Steel, new Vector3(0, 0.015f, 0), sides: 18);
+                k.Bevel(new Vector3(0.46f, 0.05f, 0.46f), Paint.SelfDark, new Vector3(0, 0.225f, 0), 0.012f);
+                foreach (float x in new[] { -0.18f, 0.18f })
+                    foreach (float z in new[] { -0.18f, 0.18f })
+                        k.Cyl(0.017f, 0.02f, Paint.Steel, new Vector3(x, 0.255f, z), sides: 6);
+                k.Node = -1;
+                break;
+            }
+
+            case BlockKind.Turntable:
+            {
+                // A geared slewing ring on a base, its drive motor in one corner, and on the moving node the bearing's
+                // turning race, a column and the top plate, with a red mark on its front edge to see it turn.
+                k.Bevel(new Vector3(0.48f, 0.08f, 0.48f), Paint.SelfDark, new Vector3(0, -0.21f, 0), 0.012f);
+                k.Cyl(0.212f, 0.104f, Paint.Self, new Vector3(0, -0.122f, 0), sides: 32);
+                for (int i = 0; i < 28; i++)
+                {
+                    float a = i * MathF.Tau / 28;
+                    k.Box(new Vector3(0.024f, 0.055f, 0.026f), Paint.Steel, new Vector3(MathF.Sin(a) * 0.222f, -0.115f, MathF.Cos(a) * 0.222f), Rot(Vector3.UnitY, a));
+                }
+
+                k.Cyl(0.05f, 0.104f, Paint.SelfDark, new Vector3(0.19f, -0.122f, 0.19f), sides: 16);
+                k.Cyl(0.032f, 0.012f, Paint.Steel, new Vector3(0.19f, -0.064f, 0.19f), sides: 8);
+                k.Node = k.AddNode(MotionSpec.Node, Vector3.Zero);
+                k.Cyl(0.224f, 0.048f, Paint.Steel, new Vector3(0, -0.043f, 0), sides: 40);
+                k.Cyl(0.13f, 0.23f, Paint.Self, new Vector3(0, 0.09f, 0), sides: 24);
+                k.Bevel(new Vector3(0.46f, 0.05f, 0.46f), Paint.SelfDark, new Vector3(0, 0.225f, 0), 0.012f);
+                k.Box(new Vector3(0.04f, 0.012f, 0.13f), Paint.Red, new Vector3(0, 0.255f, -0.155f));
+                k.Node = -1;
+                break;
+            }
+
+            case BlockKind.Winch:
+            {
+                // A drum of wire rope between two side frames on a base, its motor underneath and the gearbox by the
+                // right frame; the cable leaves between two fairlead rollers at the bottom front. The drum (with marks on
+                // its flanges to see it turn) is on the "Drum" node.
+                k.Bevel(new Vector3(0.48f, 0.05f, 0.46f), Paint.SelfDark, new Vector3(0, -0.225f, 0), 0.012f);
+                foreach (float x in new[] { -0.215f, 0.215f })
+                    k.Bevel(new Vector3(0.04f, 0.4f, 0.42f), Paint.Self, new Vector3(x, -0.02f, 0), 0.01f);
+                k.Cyl(0.018f, 0.39f, Paint.Steel, new Vector3(0, 0.16f, 0.17f), AlongX, sides: 8);
+                k.Cyl(0.06f, 0.3f, Paint.SelfDark, new Vector3(-0.02f, -0.15f, 0.12f), AlongX, sides: 16);
+                k.Bevel(new Vector3(0.06f, 0.17f, 0.17f), Paint.SelfDark, new Vector3(0.165f, -0.1f, 0.08f), 0.01f);
+                foreach (float z in new[] { -0.2f, -0.13f }) k.Cyl(0.022f, 0.3f, Paint.Steel, new Vector3(0, -0.175f, z), AlongX, sides: 10);
+                k.Node = k.AddNode("Drum", new Vector3(0, 0.02f, -0.02f));
+                k.Cyl(0.11f, 0.36f, Paint.Dark, Vector3.Zero, AlongX, sides: 24);
+                for (int i = 0; i < 7; i++) k.Torus(0.12f, 0.013f, Paint.Steel, new Vector3(-0.15f + i * 0.05f, 0, 0), AlongX);
+                foreach (float x in new[] { -0.183f, 0.183f })
+                {
+                    k.Cyl(0.17f, 0.02f, Paint.SelfDark, new Vector3(x, 0, 0), AlongX, sides: 28);
+                    k.Box(new Vector3(0.016f, 0.024f, 0.03f), Paint.Steel, new Vector3(x, 0.172f, 0));
+                }
+
+                k.Node = -1;
+                break;
+            }
+
+            case BlockKind.Pulley:
+            {
+                // Hung from its top: a mounting plate, a strap down each side to round cheek plates, the axle with its
+                // nuts, and the grooved sheave (spoked, to see it turn) on the "Sheave" node. The cable drops from its front.
+                k.Bevel(new Vector3(0.48f, 0.05f, 0.48f), Paint.SelfDark, new Vector3(0, 0.225f, 0), 0.012f);
+                foreach (float x in new[] { -0.085f, 0.085f })
+                {
+                    k.Bevel(new Vector3(0.028f, 0.2f, 0.14f), Paint.Self, new Vector3(x, 0.11f, 0), 0.008f);
+                    k.Cyl(0.19f, 0.036f, Paint.Self, new Vector3(x, -0.03f, 0), AlongX, sides: 32);
+                }
+
+                k.Cyl(0.03f, 0.226f, Paint.Steel, new Vector3(0, -0.03f, 0), AlongX, sides: 10);
+                foreach (float x in new[] { -0.11f, 0.11f }) k.Cyl(0.042f, 0.014f, Paint.Steel, new Vector3(x, -0.03f, 0), AlongX, sides: 6);
+                k.Node = k.AddNode("Sheave", new Vector3(0, -0.03f, 0));
+                k.Cyl(0.15f, 0.07f, Paint.Steel, Vector3.Zero, AlongX, sides: 28);
+                k.Torus(0.152f, 0.02f, Paint.Dark, Vector3.Zero, AlongX);
+                for (int i = 0; i < 3; i++)
+                    k.Box(new Vector3(0.084f, 0.028f, 0.23f), Paint.SelfDark, Vector3.Zero, Rot(Vector3.UnitX, i * MathF.PI / 3));
+                k.Node = -1;
+                break;
+            }
+
+            case BlockKind.CargoHook:
+            {
+                // A swivel eye for the cable, a weighted ball with a black band, the shank, and a forged hook bent round
+                // (rod segments with rounded joints, thinning to the tip) with its spring latch.
+                k.Torus(0.045f, 0.014f, Paint.Steel, new Vector3(0, 0.205f, 0), AlongZ);
+                k.Cyl(0.028f, 0.05f, Paint.Steel, new Vector3(0, 0.155f, 0), sides: 10);
+                k.Sphere(0.105f, Paint.Self, new Vector3(0, 0.05f, 0));
+                k.Cyl(0.107f, 0.026f, Paint.Dark, new Vector3(0, 0.05f, 0), sides: 28);
+                k.Cyl(0.034f, 0.1f, Paint.Steel, new Vector3(0, -0.085f, 0), sides: 12);
+                var c = new Vector3(0, -0.185f, 0);
+                const float rr = 0.065f;
+                Vector3 prev = c + new Vector3(0, rr, 0);
+                k.Sphere(0.034f, Paint.Steel, prev);
+                for (int i = 1; i <= 14; i++)
+                {
+                    float a = MathF.PI / 2 + i * (MathF.PI * 5f / 3f) / 14;
+                    Vector3 p = c + new Vector3(MathF.Cos(a) * rr, MathF.Sin(a) * rr, 0);
+                    float r = 0.034f - i * 0.0013f;
+                    k.Rod(prev, p, r, Paint.Steel, 12);
+                    k.Sphere(r, Paint.Steel, p);
+                    prev = p;
+                }
+
+                k.Rod(new Vector3(0.006f, -0.13f, 0), prev + new Vector3(-0.006f, 0.008f, 0), 0.006f, Paint.Steel, 6);
+                break;
+            }
+
             case BlockKind.TurretRing:
                 k.Cyl(0.25f, Full, Paint.Self, Vector3.Zero, sides: 28);
                 k.Torus(0.215f, 0.022f, Paint.Steel, new Vector3(0, 0.235f, 0));
@@ -2264,6 +2419,156 @@ public static class BlockModels
             case BlockKind.ShipFitting:
                 ShipFittingBig(k, def, ext);
                 break;
+
+            case BlockKind.Hinge:
+            {
+                // A metre-wide hinge: a bolted base, cheeks under a middle knuckle and the two hydraulic drives at the
+                // ends, the pin through them all, and on the moving node two knuckles with their lugs and the top plate.
+                float hx = ext.X * 0.5f;
+                k.Bevel(new Vector3(ext.X - 0.02f, 0.06f, 0.38f), Paint.SelfDark, new Vector3(0, -0.22f, 0), 0.015f);
+                foreach (float x in new[] { -0.4f, 0f, 0.4f })
+                    k.Bevel(new Vector3(x == 0 ? 0.13f : 0.15f, 0.2f, 0.2f), Paint.Self, new Vector3(x, -0.11f, 0), 0.015f);
+                k.Cyl(0.1f, 0.14f, Paint.Self, Vector3.Zero, AlongX, sides: 24);
+                foreach (int sx in new[] { -1, 1 })
+                {
+                    float x = sx * (hx - 0.085f);
+                    k.Cyl(0.135f, 0.15f, Paint.SelfDark, new Vector3(x, 0, 0), AlongX, sides: 28);
+                    k.Torus(0.13f, 0.014f, Paint.Steel, new Vector3(x - sx * 0.07f, 0, 0), AlongX);
+                    for (int i = 0; i < 8; i++)
+                    {
+                        float a = i * MathF.Tau / 8;
+                        k.Cyl(0.014f, 0.02f, Paint.Steel, new Vector3(x + sx * 0.076f, MathF.Sin(a) * 0.1f, MathF.Cos(a) * 0.1f), AlongX, sides: 6);
+                    }
+
+                    k.Rod(new Vector3(x, -0.08f, 0.11f), new Vector3(x - sx * 0.08f, -0.19f, 0.17f), 0.016f, Paint.Dark, 6);
+                }
+
+                k.Cyl(0.045f, ext.X - 0.05f, Paint.Steel, Vector3.Zero, AlongX, sides: 14);
+                k.Node = k.AddNode(MotionSpec.Node, Vector3.Zero);
+                foreach (float x in new[] { -0.2f, 0.2f })
+                {
+                    k.Cyl(0.1f, 0.22f, Paint.Self, new Vector3(x, 0, 0), AlongX, sides: 24);
+                    k.Bevel(new Vector3(0.2f, 0.19f, 0.19f), Paint.Self, new Vector3(x, 0.11f, 0), 0.015f);
+                }
+
+                k.Bevel(new Vector3(ext.X - 0.02f, 0.06f, 0.48f), Paint.SelfDark, new Vector3(0, 0.22f, 0), 0.015f);
+                k.Box(new Vector3(ext.X - 0.1f, 0.03f, 0.04f), Paint.SelfDark, new Vector3(0, 0.18f, 0.12f));
+                k.Node = -1;
+                break;
+            }
+
+            case BlockKind.Piston:
+            {
+                // A big ram: a gusseted base, the barrel with its rings and oil lines, the telescoping tubes (each on its own
+                // node), and the chromed rod with the top plate on the moving node.
+                float half = ext.Y * 0.5f, r0 = MathF.Min(ext.X, ext.Z) * 0.38f, len = ext.Y * 0.84f;
+                k.Bevel(new Vector3(ext.X - 0.02f, 0.08f, ext.Z - 0.02f), Paint.SelfDark, new Vector3(0, -half + 0.04f, 0), 0.02f);
+                for (int i = 0; i < 4; i++)
+                {
+                    float a = i * MathF.PI / 2 + MathF.PI / 4;
+                    k.Box(new Vector3(0.04f, 0.2f, 0.22f), Paint.Self, new Vector3(MathF.Sin(a) * (r0 + 0.1f), -half + 0.18f, MathF.Cos(a) * (r0 + 0.1f)), Rot(Vector3.UnitY, a));
+                }
+
+                k.Cyl(r0, len + 0.006f, Paint.Self, new Vector3(0, -half + 0.077f + len * 0.5f, 0), sides: 40);
+                float top = -half + 0.08f + len;
+                foreach (float y in new[] { -half + 0.14f, top - 0.03f }) k.Torus(r0, 0.024f, Paint.SelfDark, new Vector3(0, y, 0));
+                foreach (int sx in new[] { -1, 1 })
+                {
+                    k.Cyl(0.04f, 0.09f, Paint.Steel, new Vector3(sx * (r0 + 0.03f), -half + 0.3f, 0), AlongX, sides: 8);
+                    k.Rod(new Vector3(sx * (r0 + 0.07f), -half + 0.3f, 0), new Vector3(sx * (r0 + 0.07f), -half + 0.09f, 0.3f), 0.02f, Paint.Dark, 6);
+                }
+
+                int stages = def.Motion?.Stages ?? 3;
+                float tube = len - 0.02f;
+                for (int i = 1; i <= stages; i++)
+                {
+                    k.Node = k.AddNode("Stage" + i, Vector3.Zero);
+                    float r = r0 - (r0 - 0.16f) * i / (stages + 1f), lift = 0.006f * i;
+                    k.Cyl(r, tube, Paint.Self, new Vector3(0, top - tube * 0.5f + lift, 0), sides: 36);
+                    k.Cyl(r + 0.015f, 0.04f, Paint.Steel, new Vector3(0, top - 0.01f + lift, 0), sides: 36);
+                }
+
+                k.Node = k.AddNode(MotionSpec.Node, Vector3.Zero);
+                k.Cyl(0.16f, tube, Paint.Steel, new Vector3(0, top - tube * 0.5f + 0.04f, 0), sides: 28);
+                k.Bevel(new Vector3(ext.X - 0.02f, 0.08f, ext.Z - 0.02f), Paint.SelfDark, new Vector3(0, half - 0.04f, 0), 0.02f);
+                foreach (float x in new[] { -0.4f, 0.4f })
+                    foreach (float z in new[] { -0.4f, 0.4f })
+                        k.Cyl(0.026f, 0.024f, Paint.Steel, new Vector3(x, half + 0.008f, z), sides: 6);
+                float flange = half - 0.08f;
+                k.Cyl(0.27f, 0.05f, Paint.SelfDark, new Vector3(0, flange - 0.022f, 0), sides: 32);
+                for (int i = 0; i < 8; i++)
+                {
+                    float a = i * MathF.Tau / 8 + MathF.PI / 8;
+                    k.Cyl(0.02f, 0.022f, Paint.Steel, new Vector3(MathF.Sin(a) * 0.225f, flange - 0.052f, MathF.Cos(a) * 0.225f), sides: 6);
+                }
+                k.Node = -1;
+                break;
+            }
+
+            case BlockKind.LiftRail:
+            {
+                // A guide column: a back plate (built against a wall at the back), two steel rails and a toothed rack
+                // between them, red end stops; on the moving node the carriage with its guide shoes and drive motor, and
+                // the face plate (the front) that carries the platform.
+                float half = ext.Y * 0.5f;
+                k.Bevel(new Vector3(0.46f, ext.Y - 0.02f, 0.06f), Paint.SelfDark, new Vector3(0, 0, 0.215f), 0.012f);
+                foreach (float x in new[] { -0.16f, 0.16f })
+                {
+                    k.Box(new Vector3(0.04f, ext.Y - 0.02f, 0.12f), Paint.Steel, new Vector3(x, 0, 0.13f));
+                    k.Box(new Vector3(0.1f, ext.Y - 0.02f, 0.02f), Paint.Steel, new Vector3(x, 0, 0.07f));
+                }
+
+                k.Box(new Vector3(0.06f, ext.Y - 0.02f, 0.04f), Paint.SelfDark, new Vector3(0, 0, 0.165f));
+                for (float y = -half + 0.05f; y < half - 0.02f; y += 0.08f)
+                    k.Box(new Vector3(0.07f, 0.03f, 0.03f), Paint.Steel, new Vector3(0, y, 0.135f));
+                foreach (int sy in new[] { -1, 1 })
+                    k.Bevel(new Vector3(0.44f, 0.04f, 0.1f), Paint.Red, new Vector3(0, sy * (half - 0.036f), 0.13f), 0.008f);
+                k.Node = k.AddNode(MotionSpec.Node, new Vector3(0, -half + 0.05f + 0.23f, 0));
+                k.Bevel(new Vector3(0.44f, 0.44f, 0.22f), Paint.Self, new Vector3(0, 0, -0.105f), 0.02f);
+                foreach (float x in new[] { -0.16f, 0.16f })
+                    foreach (float y in new[] { -0.15f, 0.15f })
+                        k.Bevel(new Vector3(0.12f, 0.1f, 0.06f), Paint.SelfDark, new Vector3(x, y, 0.035f), 0.01f);
+                k.Cyl(0.07f, 0.1f, Paint.SelfDark, new Vector3(0, 0.1f, 0.02f), AlongZ, sides: 18);
+                k.Bevel(new Vector3(0.48f, 0.46f, 0.04f), Paint.SelfDark, new Vector3(0, 0, -0.23f), 0.01f);
+                k.Node = -1;
+                break;
+            }
+
+            case BlockKind.Turntable:
+            {
+                // A big geared slewing ring with two drives, and on the moving node the bearing's race, a column with
+                // ribs, and the top plate with a red mark on its front edge.
+                float r = MathF.Min(ext.X, ext.Z) * 0.455f;
+                k.Bevel(new Vector3(ext.X - 0.04f, 0.08f, ext.Z - 0.04f), Paint.SelfDark, new Vector3(0, -0.21f, 0), 0.02f);
+                k.Cyl(r, 0.104f, Paint.Self, new Vector3(0, -0.122f, 0), sides: 56);
+                int teeth = 64;
+                for (int i = 0; i < teeth; i++)
+                {
+                    float a = i * MathF.Tau / teeth;
+                    k.Box(new Vector3(0.035f, 0.055f, 0.03f), Paint.Steel, new Vector3(MathF.Sin(a) * (r + 0.012f), -0.115f, MathF.Cos(a) * (r + 0.012f)), Rot(Vector3.UnitY, a));
+                }
+
+                foreach (int s in new[] { -1, 1 })
+                {
+                    var at = new Vector3(s * (r + 0.07f) * 0.7071f, -0.12f, s * (r + 0.07f) * 0.7071f);
+                    k.Cyl(0.085f, 0.104f, Paint.SelfDark, at - new Vector3(0, 0.002f, 0), sides: 18);
+                    k.Cyl(0.05f, 0.014f, Paint.Steel, at + new Vector3(0, 0.057f, 0), sides: 8);
+                }
+
+                k.Node = k.AddNode(MotionSpec.Node, Vector3.Zero);
+                k.Cyl(r + 0.01f, 0.048f, Paint.Steel, new Vector3(0, -0.043f, 0), sides: 64);
+                k.Cyl(r * 0.55f, 0.23f, Paint.Self, new Vector3(0, 0.09f, 0), sides: 40);
+                for (int i = 0; i < 8; i++)
+                {
+                    float a = i * MathF.Tau / 8;
+                    k.Box(new Vector3(0.04f, 0.22f, r * 0.42f), Paint.Self, new Vector3(MathF.Sin(a) * r * 0.74f, 0.09f, MathF.Cos(a) * r * 0.74f), Rot(Vector3.UnitY, a));
+                }
+
+                k.Bevel(new Vector3(ext.X - 0.04f, 0.05f, ext.Z - 0.04f), Paint.SelfDark, new Vector3(0, 0.225f, 0), 0.015f);
+                k.Box(new Vector3(0.06f, 0.012f, 0.28f), Paint.Red, new Vector3(0, 0.255f, -ext.Z * 0.5f + 0.18f));
+                k.Node = -1;
+                break;
+            }
 
             case BlockKind.Catapult:
             {

@@ -122,6 +122,29 @@ public enum BlockKind
 
     /// <summary>An arresting cable across a flight deck: a row of them across a runway zone's floor catches aircraft landing.</summary>
     ArrestingWire,
+
+    // Moving parts (see MotionSpec): everything built on the moving face moves with it as one stiff section.
+
+    /// <summary>Swings what's built on its top face round the pin through its middle.</summary>
+    Hinge,
+
+    /// <summary>Pushes what's built on its top face straight out, in telescoping stages.</summary>
+    Piston,
+
+    /// <summary>A guide column with a carriage that climbs it: what's built on the carriage's face rides up and down. Rows stack.</summary>
+    LiftRail,
+
+    /// <summary>Turns what's built on its top round.</summary>
+    Turntable,
+
+    /// <summary>A cable drum: pays cable out to a cargo hook, over a pulley head if there's one on the same section.</summary>
+    Winch,
+
+    /// <summary>A sheave the winch's cable runs over and drops from: the tip of a crane's boom.</summary>
+    Pulley,
+
+    /// <summary>The cable's end: lowered onto something loose, it picks it up.</summary>
+    CargoHook,
 }
 
 /// <summary>What a vertical launch cell holds.</summary>
@@ -292,6 +315,9 @@ public sealed class BlockDef
     public float FuelL;
     public float WheelRadiusM;
     public BreechSpec Breech;
+
+    /// <summary>Moving parts: how it moves what's built on it.</summary>
+    public MotionSpec Motion;
     public AmmoType Ammo;
     public int AmmoUnits;
 
@@ -408,7 +434,7 @@ public sealed class BlockDef
 
 public static class BlockCatalog
 {
-    public static readonly string[] Categories = { "Structure", "Mobility", "Sea", "Air", "Control", "Weapons", "Ammo", "Power", "Interior", "Details" };
+    public static readonly string[] Categories = { "Structure", "Mobility", "Sea", "Air", "Control", "Moving", "Weapons", "Ammo", "Power", "Interior", "Details" };
 
     public static readonly BreechSpec Light37 = new()
     {
@@ -1816,6 +1842,86 @@ public static class BlockCatalog
             Description = "A rack of kit. Counts as a toolbox for field repairs.",
             MassKg = 25, Hp = 25, ArmorMm = 3, HasCollider = false, Watertight = false, Displacement = 0f,
             ColorR = 0.28f, ColorG = 0.3f, ColorB = 0.22f, Metallic = 0.5f, Roughness = 0.6f,
+        },
+
+        // Moving parts: hinges, pistons and rams, lift rails, turntables, and a crane's winch, pulley head and hook.
+        new BlockDef
+        {
+            Id = "hinge", Name = "Hinge", Category = "Moving", Kind = BlockKind.Hinge,
+            Motion = new MotionSpec { Kind = MotionKind.Swing, Min = -90, Max = 90, Speed = 60, LoadKg = 2000 },
+            Description = "A powered knuckle hinge. Everything built on its top face swings round the pin through its middle, up to 90° " +
+                          "either way: hatches, doors, canopy lids, small ramps. Point the top at what should swing; the pin runs across it.",
+            MassKg = 60, Hp = 120, ArmorMm = 20, ColorR = 0.52f, ColorG = 0.55f, ColorB = 0.54f, Metallic = 0.55f, Roughness = 0.45f,
+        },
+        new BlockDef
+        {
+            Id = "hinge_heavy", Name = "Heavy Hinge (2×1×1)", Category = "Moving", Kind = BlockKind.Hinge, Size = new Int3(2, 1, 1),
+            Motion = new MotionSpec { Kind = MotionKind.Swing, Min = -90, Max = 90, Speed = 20, LoadKg = 40000 },
+            Description = "A metre-wide hinge with a hydraulic drive at each end, for heavy sections: landing ramps, drawbridges, " +
+                          "folding wings, a crane's boom. Swings up to 90° either way.",
+            MassKg = 600, Hp = 400, ArmorMm = 30, ColorR = 0.52f, ColorG = 0.55f, ColorB = 0.54f, Metallic = 0.55f, Roughness = 0.45f,
+        },
+        new BlockDef
+        {
+            Id = "piston", Name = "Piston", Category = "Moving", Kind = BlockKind.Piston,
+            Motion = new MotionSpec { Kind = MotionKind.Slide, Min = 0, Max = 1f, Speed = 0.5f, LoadKg = 3000, Stages = 2 },
+            Description = "A three-stage hydraulic cylinder: pushes what's built on its top face straight out by up to 1 m. " +
+                          "Raising masts and antennas, pushing hatches open, small lifts.",
+            MassKg = 90, Hp = 120, ArmorMm = 20, ColorR = 0.52f, ColorG = 0.55f, ColorB = 0.54f, Metallic = 0.55f, Roughness = 0.45f,
+        },
+        new BlockDef
+        {
+            Id = "ram_heavy", Name = "Heavy Ram (2×2×2)", Category = "Moving", Kind = BlockKind.Piston, Size = new Int3(2, 2, 2),
+            Motion = new MotionSpec { Kind = MotionKind.Slide, Min = 0, Max = 3f, Speed = 0.4f, LoadKg = 60000, Stages = 3 },
+            Description = "A big telescoping ram: pushes what's built on its top straight out by up to 3 m, in four stages. Several " +
+                          "under one platform lift a tank, or a jet on a carrier's lift.",
+            MassKg = 1500, Hp = 600, ArmorMm = 40, ColorR = 0.52f, ColorG = 0.55f, ColorB = 0.54f, Metallic = 0.55f, Roughness = 0.45f,
+        },
+        new BlockDef
+        {
+            Id = "lift_rail", Name = "Lift Rail (1×4×1)", Category = "Moving", Kind = BlockKind.LiftRail, Size = new Int3(1, 4, 1),
+            Motion = new MotionSpec { Kind = MotionKind.Slide, Min = 0, Max = 1.45f, Speed = 1f, LoadKg = 20000 },
+            Description = "A 2 m guide column with a carriage that climbs it on a toothed rack. What's built on the carriage's face " +
+                          "rides up and down; stack rails end to end for a longer climb. Elevators, and the lifts on a carrier's side.",
+            MassKg = 400, Hp = 300, ArmorMm = 25, ColorR = 0.52f, ColorG = 0.55f, ColorB = 0.54f, Metallic = 0.55f, Roughness = 0.45f,
+        },
+        new BlockDef
+        {
+            Id = "turntable", Name = "Turntable", Category = "Moving", Kind = BlockKind.Turntable,
+            Motion = new MotionSpec { Kind = MotionKind.Spin, Speed = 60, LoadKg = 1500 },
+            Description = "A geared slewing ring with its drive: turns what's built on top all the way round. Searchlights, radar " +
+                          "platforms, small cranes. (A turret ring turns where the gunner aims; this turns on its own keys.)",
+            MassKg = 80, Hp = 150, ArmorMm = 25, ColorR = 0.52f, ColorG = 0.55f, ColorB = 0.54f, Metallic = 0.55f, Roughness = 0.45f,
+        },
+        new BlockDef
+        {
+            Id = "turntable_large", Name = "Large Turntable (3×1×3)", Category = "Moving", Kind = BlockKind.Turntable, Size = new Int3(3, 1, 3),
+            Motion = new MotionSpec { Kind = MotionKind.Spin, Speed = 20, LoadKg = 50000 },
+            Description = "A 1.5 m slewing ring with two drives: turns heavy things all the way round. Deck cranes, big radar " +
+                          "platforms, a rotating gun deck.",
+            MassKg = 1800, Hp = 600, ArmorMm = 40, ColorR = 0.52f, ColorG = 0.55f, ColorB = 0.54f, Metallic = 0.55f, Roughness = 0.45f,
+        },
+        new BlockDef
+        {
+            Id = "winch", Name = "Winch", Category = "Moving", Kind = BlockKind.Winch,
+            Motion = new MotionSpec { Kind = MotionKind.Reel, Min = 0, Max = 30f, Speed = 1f, LoadKg = 10000, DrumRadius = 0.12f },
+            Description = "A motor and a cable drum with 30 m of wire rope. The cable drops from it, or from a pulley head on the same " +
+                          "section, to a cargo hook. Pays out and reels in.",
+            MassKg = 250, Hp = 150, ArmorMm = 15, ColorR = 0.52f, ColorG = 0.55f, ColorB = 0.54f, Metallic = 0.55f, Roughness = 0.45f,
+        },
+        new BlockDef
+        {
+            Id = "pulley", Name = "Pulley Head", Category = "Moving", Kind = BlockKind.Pulley,
+            Motion = new MotionSpec { Kind = MotionKind.Reel, DrumRadius = 0.16f },
+            Description = "A grooved sheave in a frame, hung under a crane's boom tip: the winch's cable runs over it and drops from it.",
+            MassKg = 60, Hp = 100, ArmorMm = 15, HasCollider = false, ColorR = 0.52f, ColorG = 0.55f, ColorB = 0.54f, Metallic = 0.55f, Roughness = 0.45f,
+        },
+        new BlockDef
+        {
+            Id = "cargo_hook", Name = "Cargo Hook", Category = "Moving", Kind = BlockKind.CargoHook, Unpainted = true,
+            Description = "The end of a winch's cable: a weighted hook on a swivel. Lower it onto something loose (a crate, a boat, " +
+                          "a small vehicle) and it picks it up. Build it anywhere; it hangs from the cable.",
+            MassKg = 120, Hp = 100, ArmorMm = 15, HasCollider = false, ColorR = 0.86f, ColorG = 0.62f, ColorB = 0.08f, Metallic = 0.3f, Roughness = 0.5f,
         },
     };
 
