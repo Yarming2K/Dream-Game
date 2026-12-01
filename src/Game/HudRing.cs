@@ -163,19 +163,20 @@ public partial class HudRing : Control
         }
     }
 
+    private readonly DamageMapCache _damage = new();
+
     private void BuildDamageMap(VehicleBody v)
     {
-        var cells = v.Analysis.Cells.Keys.Select(cell => (cell, v.Model.Blocks.TryGetValue(cell, out BlockInstance b) && b.Alive));
-        _map = Instruments.DamageMap(cells);
-        if (_map.Count == 0) return;
-        _mapMinX = _map.Min(m => m.X);
-        _mapMaxX = _map.Max(m => m.X);
-        _mapMinZ = _map.Min(m => m.Z);
-        _mapMaxZ = _map.Max(m => m.Z);
-        int alive = _map.Sum(m => m.Alive);
         // A new hit, or a new fire: show the damage for a few seconds.
-        if ((_lastAlive >= 0 && alive < _lastAlive) || v.FiresBurning > _lastFires) _hurtShow = 4.5f;
-        _lastAlive = alive;
+        if (_damage.Refresh(v))
+        {
+            _map = _damage.Map;
+            (_mapMinX, _mapMaxX, _mapMinZ, _mapMaxZ) = (_damage.MinX, _damage.MaxX, _damage.MinZ, _damage.MaxZ);
+            if (!_damage.NewVehicle && _lastAlive >= 0 && _damage.Alive < _lastAlive) _hurtShow = 4.5f;
+            _lastAlive = _damage.Alive;
+        }
+
+        if (v.FiresBurning > _lastFires) _hurtShow = 4.5f;
         _lastFires = v.FiresBurning;
     }
 

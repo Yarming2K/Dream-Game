@@ -787,7 +787,22 @@ public partial class VehicleBody
     }
 
     /// <summary>Destroyed blocks waiting to be welded back (fired missiles don't count: supply points rebuild those).</summary>
-    public int MissingCount => Repair.Missing(Analysis, Model).Count(c => !Analysis.Defs[c].IsMissilePart);
+    public int MissingCount
+    {
+        get
+        {
+            // (Counted again only when a block comes or goes: a battleship has 30,000 to look at.)
+            if (Model.Version != _missingVersion)
+            {
+                _missingVersion = Model.Version;
+                _missingCount = Repair.Missing(Analysis, Model).Count(c => !Analysis.Defs[c].IsMissilePart);
+            }
+
+            return _missingCount;
+        }
+    }
+
+    private int _missingVersion = -1, _missingCount;
 
     /// <summary>Refills ammo racks and fuel a little at a time (while parked at a supply point).</summary>
     public bool Resupply(float dt)

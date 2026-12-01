@@ -12,6 +12,9 @@ public partial class Main : Node
 
     public override void _Ready()
     {
+        // Ask .NET's garbage collector to avoid long full collections while the game runs (it does more of its
+        // cleaning in the background instead of stopping the game).
+        System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency;
         GameInput.Register();
         Sfx.SetupBuses();
         Bench.Parse(OS.GetCmdlineUserArgs());

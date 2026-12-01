@@ -134,8 +134,12 @@ public sealed class GridModel
         return b;
     }
 
+    /// <summary>Goes up by one every time a block is added or removed, so readouts can tell when to count again.</summary>
+    public int Version { get; private set; }
+
     public void Add(BlockInstance b)
     {
+        Version++;
         if (_byAnchor.TryGetValue(b.Cell, out BlockInstance old) && old != b) Tally(old, -1);
         if (!_byAnchor.TryGetValue(b.Cell, out old) || old != b) Tally(b, +1);
         foreach (Int3 c in b.Cells)
@@ -149,6 +153,7 @@ public sealed class GridModel
 
     public void Remove(BlockInstance b)
     {
+        Version++;
         b.Alive = false;
         foreach (Int3 c in b.Cells)
         {

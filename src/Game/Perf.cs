@@ -14,13 +14,26 @@ public static class Perf
     private static readonly long[] Ticks = new long[Names.Length];
     private static readonly int[] Calls = new int[Names.Length];
 
+    // The same, for one frame at a time (the hitch catcher reads them every frame).
+    private static readonly long[] FrameTicks = new long[Names.Length];
+
     public static long Now => Stopwatch.GetTimestamp();
 
     /// <summary>Adds the time since <paramref name="started"/> (from <see cref="Now"/>) to a counter.</summary>
     public static void Add(int counter, long started)
     {
-        Ticks[counter] += Stopwatch.GetTimestamp() - started;
+        long t = Stopwatch.GetTimestamp() - started;
+        Ticks[counter] += t;
+        FrameTicks[counter] += t;
         Calls[counter]++;
+    }
+
+    /// <summary>Milliseconds spent in a counter since the last frame read it, and resets that.</summary>
+    public static double TakeFrame(int counter)
+    {
+        double ms = FrameTicks[counter] * 1000.0 / Stopwatch.Frequency;
+        FrameTicks[counter] = 0;
+        return ms;
     }
 
     /// <summary>Milliseconds spent in a counter since it was last read, and resets it.</summary>

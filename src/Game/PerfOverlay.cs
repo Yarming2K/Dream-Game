@@ -20,7 +20,7 @@ public partial class PerfOverlay : PanelContainer
         MouseFilter = MouseFilterEnum.Ignore;
         AddThemeStyleboxOverride("panel", Ui.Box(new Color(0.04f, 0.05f, 0.05f, 0.82f), 6, 10));
         _text = Ui.Rich();
-        _text.CustomMinimumSize = new Vector2(430, 0);
+        _text.CustomMinimumSize = new Vector2(560, 0);
         _text.MouseFilter = MouseFilterEnum.Ignore;
         AddChild(_text);
         Visible = false;
@@ -34,8 +34,67 @@ public partial class PerfOverlay : PanelContainer
         for (int i = 0; i < Perf.Names.Length; i++) Perf.Take(i, out _);
     }
 
+    // ---------- The hitch catcher ----------
+    // Always on, even with the readout shut: any frame much longer than the rest is written down with where its time
+    // went (the physics engine, scripts, the .NET garbage collector, or which of the game's systems), shown here and
+    // kept in hitches.txt in the game's user folder, so a stutter on someone's PC can be traced to its cause.
+
+    /// <summary>A frame longer than this (ms) counts as a hitch.</summary>
+    private const double HitchMs = 120;
+
+    private static readonly System.Collections.Generic.List<string> Hitches = new();
+    private ulong _lastUs;
+    private System.TimeSpan _lastGcPause;
+    private int _gen0, _gen1, _gen2, _hitchCount;
+    private readonly double[] _frameMs = new double[Perf.Names.Length];
+
+    private void CatchHitches()
+    {
+        ulong now = Time.GetTicksUsec();
+        double frame = _lastUs == 0 ? 0 : (now - _lastUs) / 1000.0;
+        _lastUs = now;
+        for (int i = 0; i < _frameMs.Length; i++) _frameMs[i] = Perf.TakeFrame(i);
+        System.TimeSpan pause = System.GC.GetTotalPauseDuration();
+        double gcMs = (pause - _lastGcPause).TotalMilliseconds;
+        _lastGcPause = pause;
+        int g0 = System.GC.CollectionCount(0), g1 = System.GC.CollectionCount(1), g2 = System.GC.CollectionCount(2);
+        (int d0, int d1, int d2) = (g0 - _gen0, g1 - _gen1, g2 - _gen2);
+        (_gen0, _gen1, _gen2) = (g0, g1, g2);
+        // (The first seconds are loading.)
+        if (frame < HitchMs || Time.GetTicksMsec() < 8000) return;
+
+        double process = Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000.0;
+        double physics = Performance.GetMonitor(Performance.Monitor.TimePhysicsProcess) * 1000.0;
+        double rest = System.Math.Max(0, frame - process - physics);
+        string systems = string.Join(", ", Enumerable.Range(0, _frameMs.Length).Where(i => _frameMs[i] >= 5)
+            .OrderByDescending(i => _frameMs[i]).Select(i => $"{Perf.Names[i]} {_frameMs[i]:0}"));
+        string line = $"{Time.GetTimeStringFromSystem()}  {frame:0} ms frame: physics {physics:0} · scripts {process:0} · drawing and other {rest:0}" +
+                      $" · garbage collection {gcMs:0} ms" + (d0 + d1 + d2 > 0 ? $" (gen0 +{d0}, gen1 +{d1}, gen2 +{d2})" : "") +
+                      (systems.Length > 0 ? $" · in the game's systems: {systems}" : "");
+        _hitchCount++;
+        Hitches.Insert(0, line);
+        if (Hitches.Count > 5) Hitches.RemoveAt(5);
+        GD.Print("HITCH " + line);
+        try
+        {
+            using FileAccess f = FileAccess.FileExists("user://hitches.txt")
+                ? FileAccess.Open("user://hitches.txt", FileAccess.ModeFlags.ReadWrite)
+                : FileAccess.Open("user://hitches.txt", FileAccess.ModeFlags.Write);
+            if (f != null)
+            {
+                f.SeekEnd();
+                f.StoreLine(line);
+            }
+        }
+        catch (System.Exception)
+        {
+            // Writing the log is a nicety; never let it break the game.
+        }
+    }
+
     public override void _Process(double delta)
     {
+        CatchHitches();
         if (!Visible) return;
         _frames++;
         _timer += (float)delta;
@@ -92,6 +151,12 @@ public partial class PerfOverlay : PanelContainer
             double ms = Perf.Take(i, out _) / frames;
             return $"{Perf.Names[i]} [color={Good(ms, 2, 5)}]{ms:0.00}[/color]";
         })));
-        _text.Text = sb.ToString();
+        if (Hitches.Count > 0)
+        {
+            sb.Append($"\n[color={Ui.Hex(Ui.Warn)}]Hitches ({_hitchCount} so far, over {HitchMs:0} ms; all kept in hitches.txt in the game's user folder):[/color]\n");
+            foreach (string line in Hitches) sb.Append($"[color={Ui.Hex(Ui.Dim)}]{line}[/color]\n");
+        }
+
+        _text.Text = sb.ToString().TrimEnd('\n');
     }
 }

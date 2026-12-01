@@ -109,4 +109,15 @@ public class OverlayTests
         Blueprint bp = ExampleDesigns.Halcyon();
         Assert.All(Instruments.DamageMap(bp.ToCellMap().Keys.Select(c => (c, true))), c => Assert.Equal(1f, c.Health));
     }
+
+    [Fact]
+    public void TheFastDamageMapMatchesTheSlowOne()
+    {
+        Dictionary<Int3, BlueprintBlock> cells = ExampleDesigns.Trident().ToCellMap();
+        var rng = new System.Random(7);
+        var alive = cells.Keys.Where(_ => rng.NextDouble() > 0.3).ToHashSet();
+        var slow = Instruments.DamageMap(cells.Keys.Select(c => (c, alive.Contains(c))));
+        var fast = new Instruments.DamageColumns(cells.Keys).Map(alive);
+        Assert.Equal(slow, fast);
+    }
 }

@@ -16,6 +16,16 @@ public partial class TestRange
     private readonly List<VehicleBody> _drill = new();
     private readonly Queue<(string design, int faction, Vector3 pos, float yaw)> _drillQueue = new();
     private readonly Dictionary<string, Blueprint> _drillDesigns = new();
+
+    /// <summary>Each design's analysis, worked out once in the background and shared by every copy (the battleship's takes seconds).</summary>
+    private readonly Dictionary<string, System.Threading.Tasks.Task<VehicleAnalysis>> _drillAnalyses = new();
+
+    private System.Threading.Tasks.Task<VehicleAnalysis> DrillAnalysis(string design, int faction)
+    {
+        if (_drillAnalyses.TryGetValue(design, out var t)) return t;
+        Blueprint bp = DrillDesign(design, faction);
+        return _drillAnalyses[design] = System.Threading.Tasks.Task.Run(() => VehicleAnalysis.Analyze(bp));
+    }
     private int _drillLevel;
     private PerfOverlay _perf;
     private Label _drillChip;
@@ -137,11 +147,16 @@ public partial class TestRange
     /// <summary>Spawns a few queued drill vehicles each frame (all at once would stall the game for seconds).</summary>
     private void DrillTick()
     {
+        // Start every design's analysis at once; spawn each copy when its design's is ready.
+        foreach ((string d, int f, _, _) in _drillQueue) DrillAnalysis(d, f);
         for (int n = 0; n < 3 && _drillQueue.Count > 0; n++)
         {
+            (string pd, int pf, _, _) = _drillQueue.Peek();
+            System.Threading.Tasks.Task<VehicleAnalysis> ready = DrillAnalysis(pd, pf);
+            if (!ready.IsCompleted) break;
             (string design, int faction, Vector3 pos, float yaw) = _drillQueue.Dequeue();
             Blueprint bp = DrillDesign(design, faction);
-            VehicleAnalysis a = VehicleAnalysis.Analyze(bp);
+            VehicleAnalysis a = ready.Result;
             VehicleBody v = SpawnUnit(bp, faction, pos, yaw, a);
             Transform3D where = v.Transform;
             Vector3 enemy = faction == 0 ? new Vector3(0, 0, -130f) : new Vector3(0, 0, 160f);

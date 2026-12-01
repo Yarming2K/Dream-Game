@@ -657,13 +657,24 @@ public sealed partial class GridView
     private bool[] _syncDirty;
     private bool _heavyCollision;
     private ulong _lastSyncMs;
-    private const ulong HeavySyncMs = 400;
+    private const ulong HeavySyncMs = 2000;
+    private float _syncNear = -1f;
 
     public void SyncColliders(bool force = false)
     {
+        // Out of reach of the camera nobody walks on its turrets or bumps them, so they're left where they were: every
+        // move makes the physics engine rebuild the body's whole shape, and two hundred machines in a battle, or a
+        // battleship's forty turrets, did that so often the game froze for a moment every second. They catch up when
+        // you come close.
+        if (!force)
+        {
+            if (_syncNear < 0) _syncNear = BoundingRadius() + 60f;
+            if (Body.GlobalPosition.DistanceSquaredTo(WorldQuery.Viewer) > _syncNear * _syncNear) return;
+        }
+
         // Every collider move makes the physics engine rebuild the body's whole shape. A big machine has hundreds
-        // of boxes and dozens of turrets tracking targets, so it catches its turret colliders up a few times a
-        // second instead of nearly every step (they trail the guns by a fraction of a second; nothing notices).
+        // of boxes and dozens of turrets tracking targets, so even close by it catches its turret colliders up only
+        // every two seconds (they trail the guns a little; you can walk on them).
         if (!force && _heavyCollision)
         {
             ulong now = Time.GetTicksMsec();

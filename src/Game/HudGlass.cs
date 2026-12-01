@@ -514,15 +514,13 @@ public partial class HudGlass : Control
         }
     }
 
+    private readonly DamageMapCache _damageMap = new();
+
     private void BuildDamageMap(VehicleBody v)
     {
-        var cells = v.Analysis.Cells.Keys.Select(cell => (cell, v.Model.Blocks.TryGetValue(cell, out BlockInstance b) && b.Alive));
-        _map = Instruments.DamageMap(cells);
-        if (_map.Count == 0) return;
-        _mapMinX = _map.Min(m => m.X);
-        _mapMaxX = _map.Max(m => m.X);
-        _mapMinZ = _map.Min(m => m.Z);
-        _mapMaxZ = _map.Max(m => m.Z);
+        if (!_damageMap.Refresh(v)) return;
+        _map = _damageMap.Map;
+        (_mapMinX, _mapMaxX, _mapMinZ, _mapMaxZ) = (_damageMap.MinX, _damageMap.MaxX, _damageMap.MinZ, _damageMap.MaxZ);
     }
 
     private void PaintDamage(Control c)

@@ -138,6 +138,68 @@ public static class Instruments
         public float Health => Cells > 0 ? (float)Alive / Cells : 0f;
     }
 
+    /// <summary>
+    /// A design's columns seen from above, worked out once (a battleship has 150,000 cells), so the damage map can be
+    /// counted again quickly after hits: <see cref="Map"/> gives what <see cref="DamageMap"/> would, from the cells still there.
+    /// </summary>
+    public sealed class DamageColumns
+    {
+        private readonly int _minX, _minZ, _w, _d, _count;
+        private readonly int[] _total, _alive;
+
+        public DamageColumns(IEnumerable<Int3> designCells)
+        {
+            var cells = designCells as ICollection<Int3> ?? new List<Int3>(designCells);
+            if (cells.Count == 0)
+            {
+                _total = _alive = Array.Empty<int>();
+                return;
+            }
+
+            int minX = int.MaxValue, maxX = int.MinValue, minZ = int.MaxValue, maxZ = int.MinValue;
+            foreach (Int3 c in cells)
+            {
+                minX = Math.Min(minX, c.X);
+                maxX = Math.Max(maxX, c.X);
+                minZ = Math.Min(minZ, c.Z);
+                maxZ = Math.Max(maxZ, c.Z);
+            }
+
+            (_minX, _minZ, _w, _d) = (minX, minZ, maxX - minX + 1, maxZ - minZ + 1);
+            _total = new int[_w * _d];
+            _alive = new int[_w * _d];
+            foreach (Int3 c in cells)
+                if (_total[Index(c)]++ == 0) _count++;
+        }
+
+        private int Index(Int3 c)
+        {
+            int x = c.X - _minX, z = c.Z - _minZ;
+            return x < 0 || z < 0 || x >= _w || z >= _d ? -1 : z * _w + x;
+        }
+
+        /// <summary>The map from the cells still standing (any order), front to back and left to right.</summary>
+        public List<DamageColumn> Map(IEnumerable<Int3> aliveCells)
+        {
+            Array.Clear(_alive);
+            foreach (Int3 c in aliveCells)
+            {
+                int i = Index(c);
+                if (i >= 0) _alive[i]++;
+            }
+
+            var list = new List<DamageColumn>(_count);
+            for (int z = 0; z < _d; z++)
+            for (int x = 0; x < _w; x++)
+            {
+                int i = z * _w + x;
+                if (_total[i] > 0) list.Add(new DamageColumn(x + _minX, z + _minZ, _total[i], Math.Min(_alive[i], _total[i])));
+            }
+
+            return list;
+        }
+    }
+
     /// <summary>The vehicle seen from above, column by column, for a damage diagram that fits any design.</summary>
     public static List<DamageColumn> DamageMap(IEnumerable<(Int3 cell, bool alive)> cells)
     {
