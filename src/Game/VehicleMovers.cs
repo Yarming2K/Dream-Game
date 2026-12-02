@@ -218,10 +218,15 @@ public partial class VehicleBody
     /// <summary>The machine's own physics bodies (itself and its moving parts' sections), for rays that shouldn't meet it.</summary>
     public Godot.Collections.Array<Rid> OwnRids()
     {
-        var ids = new Godot.Collections.Array<Rid> { GetRid() };
-        foreach (Rid r in View.SectionBodyRids) ids.Add(r);
-        return ids;
+        // (Made once and kept: a new Godot array on every ray was garbage for .NET to clean up. The bodies' ids
+        // don't change, even when a teleport takes them out of the world and puts them back.)
+        if (_ownRids != null) return _ownRids;
+        _ownRids = new Godot.Collections.Array<Rid> { GetRid() };
+        foreach (Rid r in View.SectionBodyRids) _ownRids.Add(r);
+        return _ownRids;
     }
+
+    private Godot.Collections.Array<Rid> _ownRids;
 
     /// <summary>
     /// The vehicle or structure a physics collider belongs to: the body itself, or the vehicle that owns a moving part's

@@ -64,6 +64,7 @@ public partial class VehicleBody
                     _radarSpinners.Add(n);
         }
 
+        if (!UpClose) return;
         foreach (Node3D n in _radarSpinners)
             if (IsInstanceValid(n)) n.RotateY(dt * Mathf.Tau / RadarSweepS);
     }

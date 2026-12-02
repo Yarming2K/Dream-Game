@@ -72,7 +72,7 @@ public partial class PerfOverlay : PanelContainer
             .OrderByDescending(i => _frameMs[i]).Select(i => $"{Perf.Names[i]} {_frameMs[i]:0}"));
         FrameClock.Frame fc = FrameClock.Last;
         string line = $"{Time.GetTimeStringFromSystem()}  {frame:0} ms frame: {FrameClock.Describe(fc, fc.Steps)}" +
-                      $" · garbage collection {gcMs:0} ms" + (d0 + d1 + d2 > 0 ? $" (gen0 +{d0}, gen1 +{d1}, gen2 +{d2})" : "") +
+                      $" · (within those, garbage collection {gcMs:0} ms" + (d0 + d1 + d2 > 0 ? $": gen0 +{d0}, gen1 +{d1}, gen2 +{d2})" : ")") +
                       (systems.Length > 0 ? $" · in the game's systems: {systems}" : "");
         _hitchCount++;
         Hitches.Insert(0, line);

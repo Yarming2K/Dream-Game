@@ -375,9 +375,11 @@ public partial class VehicleBody
     private void MeasureHeight(Vector3 comW)
     {
         PhysicsDirectSpaceState3D space = GetWorld3D().DirectSpaceState;
-        var q = PhysicsRayQueryParameters3D.Create(comW, comW + Vector3.Down * 600f, GridRegistry.Layers.World | GridRegistry.Layers.Structures,
-            OwnRids());
-        Godot.Collections.Dictionary hit = space.IntersectRay(q);
+        // (One query kept and reused: a new one every step was garbage for .NET to clean up.)
+        _heightQuery ??= new PhysicsRayQueryParameters3D { CollisionMask = GridRegistry.Layers.World | GridRegistry.Layers.Structures, Exclude = OwnRids() };
+        _heightQuery.From = comW;
+        _heightQuery.To = comW + Vector3.Down * 600f;
+        Godot.Collections.Dictionary hit = space.IntersectRay(_heightQuery);
         float ground = hit.Count > 0 ? hit["position"].AsVector3().Y : -600f;
         float bottom = CenterOfMass.Y - (Analysis.Min.Y - 0.5f) * Conv.CS;
         HeightAboveGroundM = Mathf.Max(0, comW.Y - Mathf.Max(ground, Ocean.Level) - bottom);
@@ -1029,11 +1031,12 @@ void fragment() {
             if (t.Spinner == null || !IsInstanceValid(t.Spinner)) continue;
             float rate = t.Alive && CanDrive ? (t.Info.Kind == BlockKind.Rotor ? 22f : 55f) * Mathf.Max(t.Output, 0.25f) : 0f;
             t.Spin = Mathf.Wrap(t.Spin + rate * dt, 0, Mathf.Tau);
-            t.Spinner.Rotation = t.Info.Kind == BlockKind.Rotor ? new Vector3(0, t.Spin, 0) : new Vector3(0, 0, t.Spin);
+            if (UpClose) t.Spinner.Rotation = t.Info.Kind == BlockKind.Rotor ? new Vector3(0, t.Spin, 0) : new Vector3(0, 0, t.Spin);
         }
 
         foreach (SurfaceRt s in AirSurfaces)
         {
+            if (!UpClose) break;
             if (s.Flap == null || !IsInstanceValid(s.Flap)) continue;
             float now = s.Flap.Rotation.X;
             s.Flap.Rotation = new Vector3(Mathf.Lerp(now, s.Deflection, Mathf.Min(1f, dt * 10f)), 0, 0);
@@ -1082,10 +1085,32 @@ void fragment() {
     /// <summary>Where a bomb dropped now would land (for the bombsight), or null if none are loaded.</summary>
     public Vector3? BombImpact(PhysicsDirectSpaceState3D space)
     {
-        BlockInstance rack = Model.Instances.FirstOrDefault(b => b.Alive && b.Def.Kind == BlockKind.BombRack && b.AmmoUnits >= 1f);
+        // An AI crew asks several times a second as it lines up: the answer holds for a quarter second. (The player's
+        // bombsight is worked out every time.)
+        ulong now = Time.GetTicksMsec();
+        if (PlayerSeat == null && now - _bombImpactMs < 250) return _bombImpact;
+        _bombImpactMs = now;
+        return _bombImpact = WorkOutBombImpact(space);
+    }
+
+    private PhysicsRayQueryParameters3D _bombQuery, _heightQuery;
+    private ulong _bombImpactMs;
+    private Vector3? _bombImpact;
+
+    private Vector3? WorkOutBombImpact(PhysicsDirectSpaceState3D space)
+    {
+        BlockInstance rack = null;
+        foreach (Int3 c in Analysis.BombRacks)
+            if (Model.Blocks.TryGetValue(c, out BlockInstance b) && b.Alive && b.AmmoUnits >= 1f)
+            {
+                rack = b;
+                break;
+            }
+
         if (rack == null) return null;
         Vector3 p = View.BlockWorldPos(rack), v = LinearVelocity;
-        Godot.Collections.Array<Rid> exclude = OwnRids();
+        _bombQuery ??= new PhysicsRayQueryParameters3D { CollisionMask = GridRegistry.Layers.All, Exclude = OwnRids() };
+        HeightField ground = WorldQuery.Ground;
         const float step = 0.1f;
         for (int i = 0; i < 400; i++)
         {
@@ -1093,8 +1118,18 @@ void fragment() {
             v += Vector3.Down * GunMath.Gravity * step;
             v *= Mathf.Max(0, 1f - Aero.BombDragK * speed * step);
             Vector3 next = p + v * step;
-            Godot.Collections.Dictionary hit = space.IntersectRay(PhysicsRayQueryParameters3D.Create(p, next, GridRegistry.Layers.All, exclude));
-            if (hit.Count > 0) return hit["position"].AsVector3();
+            // High above the ground and the sea there's nothing to hit: the island's height grid says how high that is,
+            // and only the last 60 m (buildings, ships, vehicles, the ground itself) asks the physics engine. Asking it
+            // for all of up to 400 steps, for every bomber lining up, was 3% of the big drill.
+            bool low = ground == null || next.Y - Mathf.Max(ground.HeightAt(next.X, next.Z), Ocean.Level) < 60f;
+            if (low)
+            {
+                _bombQuery.From = p;
+                _bombQuery.To = next;
+                Godot.Collections.Dictionary hit = space.IntersectRay(_bombQuery);
+                if (hit.Count > 0) return hit["position"].AsVector3();
+            }
+
             if (p.Y > Ocean.Level && next.Y <= Ocean.Level) return p.Lerp(next, (p.Y - Ocean.Level) / (p.Y - next.Y));
             p = next;
         }

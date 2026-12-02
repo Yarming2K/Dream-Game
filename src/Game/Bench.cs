@@ -78,9 +78,9 @@ public static class Bench
                     GridView.CollidersNow = true;
                     Variant += " colliders-now";
                     break;
-                case "visuals-per-frame":
-                    GridView.VisualsPerFrame = true;
-                    Variant += " visuals-per-frame";
+                case "visuals-every-step":
+                    GridView.VisualsPerFrame = false;
+                    Variant += " visuals-every-step";
                     break;
                 case "physics-hz" when int.TryParse(value, out int hz) && hz is >= 20 and <= 120:
                     PhysicsHz = hz;

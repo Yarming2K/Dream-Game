@@ -301,6 +301,8 @@ public partial class Combat : Node3D
                     Vector3 at = _hitPoints[first];
                     var firstHost = (IGridHost)first.Owner;
                     if (firstHost is VehicleBody victim) victim.NoteAttack(p.Owner as VehicleBody);
+                    // (Its look is brought up to where the body is first: it's moved once a frame, and the mark is placed by it.)
+                    if (IsInstanceValid(firstHost.Body)) firstHost.View.SyncVisualRoot();
                     Node3D surface = IsInstanceValid(firstHost.Body) ? firstHost.View.SectionNode(first.Block.Section) : null;
                     if (p.Small) Effects.BulletImpact(this, at, _hitNormals[first], dir, true, surface);
                     else Effects.Impact(this, at, _hitNormals[first], dir, reports[0].Kind, p.Shell.CaliberMm, surface);

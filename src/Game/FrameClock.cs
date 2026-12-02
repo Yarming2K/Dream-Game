@@ -28,6 +28,12 @@ public partial class FrameClock : Node
     /// <summary>Raised at the start of each frame, once <see cref="Last"/> holds the frame that just ended (the hitch catcher listens).</summary>
     public static event System.Action Finished;
 
+    /// <summary>
+    /// Counts up at the start of every physics step and every frame: when bodies may have moved since. Code that keeps
+    /// a body's place for the rest of a step reads it again when this changes.
+    /// </summary>
+    public static ulong Epoch = 1;
+
     /// <summary>The last finished frame.</summary>
     public static Frame Last;
 
@@ -62,6 +68,7 @@ public partial class FrameClock : Node
     public override void _PhysicsProcess(double delta)
     {
         long t = Stopwatch.GetTimestamp();
+        Epoch++;
         CloseEngine(t);
         StepStart = t;
     }
@@ -69,6 +76,7 @@ public partial class FrameClock : Node
     public override void _Process(double delta)
     {
         long t = Stopwatch.GetTimestamp();
+        Epoch++;
         CloseEngine(t);
         // The frame that just ended: its drawing (the renderer's timers are for the last frame it drew).
         _now.DrawCpu = RenderingServer.ViewportGetMeasuredRenderTimeCpu(_viewport) + RenderingServer.GetFrameSetupTimeCpu();

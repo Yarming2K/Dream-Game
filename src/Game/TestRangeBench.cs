@@ -393,7 +393,7 @@ public partial class TestRange
             s.AppendLine($"FPS: average {sorted.Average():0.0}, median {sorted[sorted.Count / 2]:0.0}, worst second {sorted[0]:0.0}, best {sorted[^1]:0.0}");
             var worst = _benchRows.OrderBy(r => r.fps).First();
             s.AppendLine($"Slowest second at {worst.t:0} s ({worst.fps:0.0} FPS). A frame then: {FrameClock.Describe(worst.clock, worst.steps)}; " +
-                         $"garbage collection {worst.gc:0.0} ms. In the game's systems: " +
+                         $"within those, garbage collection {worst.gc:0.0} ms. In the game's systems: " +
                          string.Join(" · ", Perf.Names.Select((n, i) => $"{n} {worst.perf[i]:0.00} ms")));
             var mean = new FrameClock.Frame
             {
@@ -402,7 +402,7 @@ public partial class TestRange
                 FrameCode = _benchRows.Average(r => r.clock.FrameCode), DrawCpu = _benchRows.Average(r => r.clock.DrawCpu),
                 DrawGpu = _benchRows.Average(r => r.clock.DrawGpu),
             };
-            s.AppendLine($"Average frame: {FrameClock.Describe(mean, _benchRows.Average(r => r.steps))}; garbage collection {_benchRows.Average(r => r.gc):0.0} ms");
+            s.AppendLine($"Average frame: {FrameClock.Describe(mean, _benchRows.Average(r => r.steps))}; within those, garbage collection {_benchRows.Average(r => r.gc):0.0} ms");
             s.AppendLine("Average per frame in the game's systems: " + string.Join(" · ", Perf.Names.Select((n, i) => $"{n} {_benchRows.Average(r => r.perf[i]):0.00} ms")));
             if (_benchCounts.Count > 0)
                 s.AppendLine($"Counts (average): {_benchCounts.Average(x => x.vehicles):0} vehicles, {_benchCounts.Average(x => x.nodes):0} nodes, " +

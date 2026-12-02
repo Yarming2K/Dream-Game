@@ -457,11 +457,20 @@ public partial class VehicleBody : RigidBody3D, IGridHost
     public static float ShellSpeed(GunRt g, AmmoType type) =>
         type == AmmoType.AP ? g.Stats.MuzzleVelocity : g.Lob > 0 ? g.Lob : g.Stats.HeVelocity;
 
+    /// <summary>
+    /// Near enough to the camera for its small moving bits (wheels, propellers, flaps, radar antennas) to be drawn, so
+    /// worth turning them (set each step). Turning them on every machine in a battle, seen or not, was a call into the
+    /// engine per bit per step.
+    /// </summary>
+    public bool UpClose { get; private set; } = true;
+
     public override void _PhysicsProcess(double delta)
     {
         float dt = (float)delta;
         _crewStamp++;
         _tick++;
+        float seen = View.LodDistance * GridView.LodScale + Radius;
+        UpClose = PlayerSeat != null || GlobalPosition.DistanceSquaredTo(WorldQuery.Viewer) < seen * seen;
         long t0 = Perf.Now;
         OrdersTick();
         SeatRt driver = DriverSeat();
@@ -673,6 +682,10 @@ public partial class VehicleBody : RigidBody3D, IGridHost
         }
 
         bool coasting = !IsAir && Mathf.Abs(throttle) < 0.01f && (trackContacts == 0 || Mathf.Abs(steer) < 0.01f);
+        // Every wheel's push added up here and handed to the physics engine once, as one force and one twist about the
+        // centre of mass (the same thing as each wheel's push on its own, but two calls instead of two per wheel: a
+        // tank has a dozen wheels or more, and calls into the engine are what the game's physics code spends most on).
+        Vector3 sumF = Vector3.Zero, sumT = Vector3.Zero;
         foreach (WheelRt w in Wheels)
         {
             if (w.Kind == BlockKind.SteerWheel)
@@ -688,7 +701,9 @@ public partial class VehicleBody : RigidBody3D, IGridHost
 
             float fs = _k * w.Compression - _c * vp.Dot(up);
             fs = Mathf.Clamp(fs, 0, share * GunMath.Gravity * 6f);
-            ApplyForce(up * fs, p - xf.Origin);
+            Vector3 lift = up * fs;
+            sumF += lift;
+            sumT += (p - comW).Cross(lift);
 
             Vector3 wf = w.Kind == BlockKind.SteerWheel ? fwd.Rotated(up, w.SteerAngle) : fwd;
             wf = (wf - n * wf.Dot(n)).Normalized();
@@ -728,9 +743,14 @@ public partial class VehicleBody : RigidBody3D, IGridHost
                 fLat *= grip / total;
             }
 
-            ApplyForce(wf * fLong + wr * fLat, p - xf.Origin);
+            Vector3 tread = wf * fLong + wr * fLat;
+            sumF += tread;
+            sumT += (p - comW).Cross(tread);
             if (w.Kind != BlockKind.Track) w.Spin += vLong / w.Radius * dt;
         }
+
+        if (sumF != Vector3.Zero) ApplyCentralForce(sumF);
+        if (sumT != Vector3.Zero) ApplyTorque(sumT);
 
         // Tracks skid-steer; a little assist keeps turning predictable.
         if (trackContacts > 0 && canDrive && Mathf.Abs(steer) > 0.01f)
@@ -746,6 +766,8 @@ public partial class VehicleBody : RigidBody3D, IGridHost
         // Landing gear folds up once the aircraft is well off the ground, and comes down again for landing.
         bool gearDown = !IsAir || OnGround || HeightAboveGroundM < GearDownM;
         _gear = Mathf.MoveToward(_gear, gearDown ? 1f : 0f, dt / GearSwingS);
+        // Too far off for its wheels to be drawn, they aren't turned and sprung (they catch up when it comes near).
+        if (!UpClose) return;
         foreach (WheelRt w in Wheels)
         {
             if (w.Visual == null || !IsInstanceValid(w.Visual)) continue;

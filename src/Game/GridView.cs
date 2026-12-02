@@ -80,6 +80,8 @@ public sealed partial class GridView
     /// rest, whose colliders are on <see cref="Body"/>.
     /// </summary>
     private readonly AnimatableBody3D[] _sectionBodies;
+    private readonly bool _hasSectionBodies;
+    private bool _sectionBodiesDirty;
 
     /// <summary>The physics body a section's colliders are on.</summary>
     public PhysicsBody3D BodyOf(int section) => _sectionBodies[section] ?? Body;
@@ -187,18 +189,22 @@ public sealed partial class GridView
                 // Not synced to physics: synced, Godot only follows the body's own moves, and it would be left behind
                 // when the vehicle drives off. Unsynced, it follows every change to where it is, the vehicle's moves
                 // included, and the physics engine still moves it as a kinematic body (carrying what's on it).
+                // Directly under the physics body (not under the section's node, which carries the look and may be
+                // moved only once a frame), placed where its section is every physics step (SyncColliders).
                 var sb = new AnimatableBody3D
                 {
                     Name = $"MoverBody{s.Id}", SyncToPhysics = false, CollisionLayer = body.CollisionLayer, CollisionMask = body.CollisionMask,
                 };
                 sb.SetMeta("vehicle", body);
-                node.AddChild(sb);
+                body.AddChild(sb);
+                sb.Transform = SectionToBody(s.Id);
                 _sectionBodies[s.Id] = sb;
             }
         }
 
         // A moving section never pushes the rest of its own machine, or another moving section of it.
         var bodies = _sectionBodies.Where(x => x != null).ToList();
+        _hasSectionBodies = bodies.Count > 0;
         foreach (AnimatableBody3D sb in bodies)
         {
             sb.AddCollisionExceptionWith(body);
@@ -462,7 +468,47 @@ public sealed partial class GridView
     /// <summary>How many blocks make a machine big enough to spread its building over frames.</summary>
     private const int BigBuildBlocks = 4000;
 
-    private static readonly Queue<(GridView View, Chunk Chunk)> Pending = new();
+    /// <summary>Chunks waiting for their detailed meshes: a big machine's first build (Fresh), or damage seen from close up again.</summary>
+    private static readonly Queue<(GridView View, Chunk Chunk, bool Fresh)> Pending = new();
+
+    // Damage far away: a machine too far off for its detailed meshes to be drawn (only its far model shows) has the far
+    // model updated after a hit, and its detailed meshes rebuilt only once the camera comes near enough to see them.
+    // Rebuilding them straight away after every hit was 14 ms a frame in the big drill.
+    private readonly HashSet<Chunk> _stale = new();
+    private static readonly HashSet<GridView> StaleViews = new();
+    private static ulong _staleCheckMs;
+
+    /// <summary>Too far from the camera for its detailed meshes to be drawn (with some room to spare).</summary>
+    private bool FarFromViewer()
+    {
+        if (!_lod || !GodotObject.IsInstanceValid(Body) || !Body.IsInsideTree()) return false;
+        float near = _nearEnd * LodScale + 40f;
+        return Body.GlobalPosition.DistanceSquaredTo(WorldQuery.Viewer) > near * near;
+    }
+
+    /// <summary>Queues the damage rebuilds of machines the camera has come near (a few times a second).</summary>
+    private static void CheckStale()
+    {
+        if (StaleViews.Count == 0) return;
+        ulong now = Time.GetTicksMsec();
+        if (now < _staleCheckMs) return;
+        _staleCheckMs = now + 250;
+        List<GridView> done = null;
+        foreach (GridView v in StaleViews)
+        {
+            bool gone = !GodotObject.IsInstanceValid(v.Body);
+            if (!gone && v.FarFromViewer()) continue;
+            if (!gone)
+                foreach (Chunk c in v._stale)
+                    Pending.Enqueue((v, c, false));
+            v._stale.Clear();
+            (done ??= new List<GridView>()).Add(v);
+        }
+
+        if (done != null)
+            foreach (GridView v in done)
+                StaleViews.Remove(v);
+    }
 
     /// <summary>Chunks still waiting for their detailed meshes.</summary>
     public static int PendingChunks => Pending.Count;
@@ -470,12 +516,15 @@ public sealed partial class GridView
     /// <summary>Builds waiting chunks' detailed meshes for up to <paramref name="budgetMs"/> of this frame.</summary>
     public static void Pump(double budgetMs)
     {
+        CheckStale();
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
         while (Pending.Count > 0)
         {
-            (GridView v, Chunk c) = Pending.Dequeue();
+            (GridView v, Chunk c, bool fresh) = Pending.Dequeue();
             if (!c.VisualDirty || !GodotObject.IsInstanceValid(v.Body) || !v._chunks.ContainsKey(c.Key)) continue;
-            v.RebuildVisual(c, share: true, initial: true);
+            // (A first build may use the meshes shared by machines of its design; a damaged chunk can't. Either way its
+            // far model is already right.)
+            v.RebuildVisual(c, share: fresh, initial: true);
             c.VisualDirty = false;
             if ((System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0 / System.Diagnostics.Stopwatch.Frequency > budgetMs) break;
         }
@@ -488,11 +537,20 @@ public sealed partial class GridView
         if (!GodotObject.IsInstanceValid(Body)) return;
         _nearNodes.RemoveAll(n => !GodotObject.IsInstanceValid(n.g));
         bool spread = _building && SpreadBigBuilds && Model.Blocks.Count >= BigBuildBlocks;
+        bool far = !_building && _dirty.Count > 0 && FarFromViewer();
         foreach (Chunk c in _dirty)
         {
             if (c.VisualDirty && spread)
             {
-                Pending.Enqueue((this, c));
+                Pending.Enqueue((this, c, true));
+                continue;
+            }
+
+            // Too far off to see its detail: the far model now, the detailed meshes when the camera comes near.
+            if (c.VisualDirty && far && !_chunked[c.Section])
+            {
+                FarChanged(c.Section, c);
+                if (_stale.Add(c)) StaleViews.Add(this);
                 continue;
             }
 
@@ -787,16 +845,24 @@ public sealed partial class GridView
     public Transform3D SectionGlobal(int id) => _visualsPerFrame ? SectionWorldFast(id) : _sections[id].GlobalTransform;
 
     /// <summary>
-    /// Being tried (benchmarks, --visuals-per-frame): a machine's look (every section node and what's under it) is
-    /// moved once a frame instead of with every physics step. Every time the physics engine moves a body, Godot passes
-    /// the move on to every node under it, and a tank has hundreds of visual pieces; below 60 FPS that happens up to
-    /// three times a frame for every machine. With this, the hull's node stands apart from the body (top level) and is
-    /// put where the body is each frame; where sections are is worked out from the body instead (SectionWorldFast).
+    /// A machine's look (every section node and what's under it) is moved once a frame, not with every physics step.
+    /// Every time the physics engine moves a body, Godot passes the move on to every node under it, and a tank has
+    /// hundreds of visual pieces; below 60 FPS that happened up to three times a frame for every machine, and it was
+    /// more than half of what looked like the physics engine's time in the big drill (75 ms of a frame down to 32). The
+    /// hull's node stands apart from the body (top level) and is put where the body is each frame; where sections are
+    /// is worked out from the body (SectionWorldFast), and what has to follow the body exactly (colliders, moving parts'
+    /// bodies) hangs from the body itself. Off (the old way) with --visuals-every-step, for comparing.
     /// </summary>
-    public static bool VisualsPerFrame;
+    public static bool VisualsPerFrame = true;
 
     private readonly bool _visualsPerFrame;
     private static readonly HashSet<GridView> VisualRoots = new();
+
+    /// <summary>Puts this machine's look where its body is now (before marking a hit on it, so the mark lands where the hit was).</summary>
+    public void SyncVisualRoot()
+    {
+        if (_visualsPerFrame && GodotObject.IsInstanceValid(Body) && Body.IsInsideTree()) _sections[0].GlobalTransform = Body.GlobalTransform;
+    }
 
     /// <summary>Puts each machine's look where its body is (each frame, when looks are moved once a frame).</summary>
     public static void SyncVisualRoots()
@@ -837,6 +903,7 @@ public sealed partial class GridView
         s.Shift = shift;
         _sections[sectionId].Transform = Conv.SectionLocal(s);
         _toBodyDirty = true;
+        _sectionBodiesDirty = true;
     }
 
     public void SetAngle(int sectionId, float angle)
@@ -846,6 +913,7 @@ public sealed partial class GridView
         s.Angle = angle;
         _sections[sectionId].Transform = Conv.SectionLocal(s);
         _toBodyDirty = true;
+        _sectionBodiesDirty = _sectionBodiesDirty || _hasSectionBodies;
     }
 
     /// <summary>
@@ -854,7 +922,9 @@ public sealed partial class GridView
     /// </summary>
     public Transform3D SectionWorldFast(int id)
     {
-        ulong f = Engine.GetPhysicsFrames();
+        // (Read again at the start of each physics step and each frame: asking Godot for the physics frame number on
+        // every call was over 1% of the big drill.)
+        ulong f = FrameClock.Epoch;
         if (f != _bodyFrame)
         {
             _bodyFrame = f;
@@ -893,6 +963,15 @@ public sealed partial class GridView
 
     public void SyncColliders(bool force = false)
     {
+        // Moving parts' bodies go where their sections are posed now.
+        if (_sectionBodiesDirty)
+        {
+            _sectionBodiesDirty = false;
+            for (int i = 0; i < _sectionBodies.Length; i++)
+                if (_sectionBodies[i] is { } sb && GodotObject.IsInstanceValid(sb))
+                    sb.Transform = SectionToBody(i);
+        }
+
         // Out of reach of the camera nobody walks on its turrets or bumps them, so they're left where they were: every
         // move makes the physics engine rebuild the body's whole shape, and two hundred machines in a battle, or a
         // battleship's forty turrets, did that so often the game froze for a moment every second. They catch up when

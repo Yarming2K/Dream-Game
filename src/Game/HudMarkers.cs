@@ -198,6 +198,15 @@ public partial class HudMarkers : Control
     public override void _Draw()
     {
         if (_f == null) return;
+        // (Drawing happens after the frame's code, so it's timed here, as part of the HUD.)
+        long started = Perf.Now;
+        DrawMarks();
+        Perf.Add(Perf.Hud, started);
+    }
+
+    private void DrawMarks()
+    {
+        foreach (List<Vector2> l in _boxSegs.Values) l.Clear();
         int boxes = 0, labels = 0;
         foreach (Mark m in _marks)
         {
@@ -223,15 +232,30 @@ public partial class HudMarkers : Control
                 Text(m.At + new Vector2(m.R + 9f * _s, -m.R + 4f * _s + i * 17f * _s), m.Lines[i], i == 0 ? 13 : 12, c, HorizontalAlignment.Left);
         }
 
+        // Every box's corners in one draw call per colour (four smoothed lines per box, each a new array, was most of
+        // the markers' cost with a hundred and fifty on screen).
+        foreach ((Color col, List<Vector2> segs) in _boxSegs)
+            if (segs.Count > 0)
+                DrawMultiline(segs.ToArray(), col, 2f * _s, true);
         LockOn();
     }
 
-    /// <summary>A box with a gap in the middle of each side.</summary>
+    private readonly Dictionary<Color, List<Vector2>> _boxSegs = new();
+
+    /// <summary>A box with a gap in the middle of each side (gathered, and drawn with the others of its colour).</summary>
     private void Box(Vector2 c, float r, Color col, float w, float gap = 0.36f)
     {
+        if (!_boxSegs.TryGetValue(col, out List<Vector2> segs)) _boxSegs[col] = segs = new List<Vector2>();
         float l = r * (1f - gap);
-        foreach ((float sx, float sy) in new[] { (-1f, -1f), (1f, -1f), (1f, 1f), (-1f, 1f) })
-            DrawPolyline(new[] { c + new Vector2(sx * r, sy * (r - l)), c + new Vector2(sx * r, sy * r), c + new Vector2(sx * (r - l), sy * r) }, col, w, true);
+        for (int k = 0; k < 4; k++)
+        {
+            float sx = k is 1 or 2 ? 1f : -1f, sy = k >= 2 ? 1f : -1f;
+            Vector2 corner = c + new Vector2(sx * r, sy * r);
+            segs.Add(c + new Vector2(sx * r, sy * (r - l)));
+            segs.Add(corner);
+            segs.Add(corner);
+            segs.Add(c + new Vector2(sx * (r - l), sy * r));
+        }
     }
 
     private void Text(Vector2 at, string text, int size, Color c, HorizontalAlignment align)

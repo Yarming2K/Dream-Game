@@ -15,17 +15,19 @@ From the project folder (or from a `.bat` file you start from Explorer, as befor
 powershell -ExecutionPolicy Bypass -File tools\pc_check.ps1 -Perf
 ```
 
-(add `-Godot "<path>"`). It runs idle, the battleship deck, both battle drills, and then the big drill five more
-times, shorter (40 s), for comparisons: as it is now (`bigdrill-short`), and with each of four switches:
+(add `-Godot "<path>"`). It runs idle, the battleship deck, both battle drills, and then shorter (40 s) comparison
+runs:
 
 | Run | Switch | What it shows |
 |---|---|---|
-| bigdrill-old-ai | `--ai-every-step` | Crews near the camera thinking every physics step again (the old way): what the new thinking schedule saved |
-| bigdrill-old-colliders | `--colliders-now` | Collision shapes changed the moment a block is shot away (the old way): what gathering them saved |
-| bigdrill-visuals-per-frame | `--visuals-per-frame` | Being tried: machines' looks moved once a frame instead of every physics step |
+| bigdrill-short | (none) | The big drill as it is now, at the same length as the comparisons |
+| bigdrill-visuals-every-step | `--visuals-every-step` | Machines' looks moved with every physics step again (the old way): what moving them once a frame saves |
 | bigdrill-30hz | `--physics-hz=30` | Being tried: 30 physics steps a second instead of 60 |
+| drill-30hz | `--physics-hz=30` | The same with 100 machines |
+| movers | (none) | The moving-parts check (the parts' physics bodies were moved in the code): its `movers.txt` lines must all say OK |
 
-All of it takes about 35 to 45 minutes (the big drill runs slower than real time; the script waits).
+All of it takes about 30 to 40 minutes (the drills run slower than real time; the script waits). The trace (step 2)
+is wanted again: the cloud Claude reads it alongside the numbers.
 
 ## 2. A trace of the big drill (try it; skip it if it won't work)
 

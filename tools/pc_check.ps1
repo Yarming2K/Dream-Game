@@ -60,11 +60,12 @@ if ($Perf) {
     $runs = $runs | Where-Object { $_[0] -in @("idle", "deck", "drill", "bigdrill") }
     # The big drill again with each comparison switch: each puts back an old way (to see what the change saved) or
     # tries a new one (to see what it would save). Shorter runs: the big drill runs at a fraction of real time.
-    $runs += ,@("bigdrill-old-ai", "bigdrill", 40, "--ai-every-step")
-    $runs += ,@("bigdrill-old-colliders", "bigdrill", 40, "--colliders-now")
-    $runs += ,@("bigdrill-visuals-per-frame", "bigdrill", 40, "--visuals-per-frame")
+    $runs += ,@("bigdrill-visuals-every-step", "bigdrill", 40, "--visuals-every-step")
     $runs += ,@("bigdrill-30hz", "bigdrill", 40, "--physics-hz=30")
+    $runs += ,@("drill-30hz", "drill", 40, "--physics-hz=30")
     $runs += ,@("bigdrill-short", "bigdrill", 40, "")
+    # (The moving parts' bodies moved to hang from the vehicle's body: their check, too.)
+    $runs += ,@("movers", "movers", 50, "")
 }
 
 $report.Add("`n## Runs")
