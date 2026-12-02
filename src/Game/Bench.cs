@@ -105,6 +105,10 @@ public static class Bench
                     TargetBook.Off = true;
                     Variant += " old-targeting";
                     break;
+                case "rebuild-now":
+                    GridView.RebuildNow = true;
+                    Variant += " rebuild-now";
+                    break;
                 case "old-parking":
                     VehicleBody.OldParking = true;
                     Variant += " old-parking";

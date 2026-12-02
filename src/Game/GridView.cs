@@ -494,6 +494,9 @@ public sealed partial class GridView
     /// </summary>
     public static GridView Focus;
 
+    /// <summary>For comparing (--rebuild-now): every close-up hit rebuilt at once, as before.</summary>
+    public static bool RebuildNow;
+
     // Damage far away: a machine too far off for its detailed meshes to be drawn (only its far model shows) has the far
     // model updated after a hit, and its detailed meshes rebuilt only once the camera comes near enough to see them.
     // Rebuilding them straight away after every hit was 14 ms a frame in the big drill.
@@ -580,7 +583,7 @@ public sealed partial class GridView
 
             // Close up: at once for the machine you're in (and while a machine is being made), else within the next
             // frames' budget (it stays dirty, so it's queued once however many hits it takes meanwhile).
-            if (c.VisualDirty && !_building && this != Focus)
+            if (c.VisualDirty && !_building && this != Focus && !RebuildNow)
             {
                 if (!c.Queued) Pending.Enqueue((this, c, Wait.Damage));
                 c.Queued = true;
