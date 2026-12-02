@@ -22,7 +22,7 @@ public partial class TestRange
     private float _glideCheckT;
     private int _glideMostOverlapping;
     private string _glideOverlapSeen;
-    private readonly List<float> _glideSpeedReduced = new(), _glideSpeedFull = new();
+    private readonly List<float> _glideSpeedReduced = new(), _glideSpeedFull = new(), _glideCruiseReduced = new(), _glideCruiseFull = new();
     private readonly Dictionary<string, int> _glideStill = new();
 
     /// <summary>The glide scene's own lines (with or without the reduced tier): how fast the tanks went.</summary>
@@ -30,6 +30,8 @@ public partial class TestRange
     {
         string Avg(List<float> l) => l.Count == 0 ? "–" : $"{l.Average():0} km/h (stopped {100f * l.Count(k => k < 1f) / l.Count:0}% of the time)";
         _benchNotes.Add($"Glide scene: the tanks' speed, sampled each second: on full physics {Avg(_glideSpeedFull)}, gliding {Avg(_glideSpeedReduced)}.");
+        string Cruise(List<float> l) => l.Count == 0 ? "–" : $"{l.Average():0} km/h (top {l.Max():0}, {l.Count} samples)";
+        _benchNotes.Add($"  On the straights (throttle 0.8, hardly steering): on full physics {Cruise(_glideCruiseFull)}, gliding {Cruise(_glideCruiseReduced)}.");
         if (_glideStill.Count > 0)
             _benchNotes.Add("  Gliding tanks standing still, why and where (seconds): " +
                             string.Join("; ", _glideStill.OrderByDescending(k => k.Value).Take(10).Select(k => $"{k.Key}: {k.Value}")));
@@ -113,6 +115,8 @@ public partial class TestRange
                         float kmh = v.Velocity.Length() * 3.6f;
                         if (v.Reduced) _glideSpeedReduced.Add(kmh);
                         else _glideSpeedFull.Add(kmh);
+                        // Cruising: full throttle the AI gives on the straights, hardly steering.
+                        if (v.Throttle > 0.79f && Mathf.Abs(v.Steer) < 0.15f && kmh > 1f) (v.Reduced ? _glideCruiseReduced : _glideCruiseFull).Add(kmh);
                         if (v.WhyStill() is string why)
                         {
                             string key = $"{why}, {(v.GlobalPosition.X < Terrain.StripX ? "west" : "east")} lane at {Mathf.Round(v.GlobalPosition.Z / 40f) * 40f:0} m";

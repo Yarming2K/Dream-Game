@@ -50,9 +50,15 @@ public class GroundGlideTests
         // A 30 t tank with 400 kW on tracks: on full physics, at 0.8 throttle, its engine holds it well under 65 km/h.
         var s = At(0, 0);
         var input = Drive(0.8f) with { TopSpeed = 65f / 3.6f, PowerKw = 400f, MassKg = 30000f, Crr = 0.06f, DragArea = 6f };
-        Run(ref s, input, (_, _) => 5f, 40f);
         float cruise = Mobility.TopSpeed(30000f, 320f, 0.06f, 6f, 65f);
-        Assert.Equal(cruise, s.Speed, 1);
+        // It creeps up to its cruising speed (the push hardly beats the resistance near it) and never passes it.
+        for (int i = 0; i < 120 * 60; i++)
+        {
+            Assert.True(GroundGlide.Step(ref s, input, (_, _) => 5f, 2.5f, Dt, out _, out _));
+            Assert.True(s.Speed <= cruise + 0.01f);
+        }
+
+        Assert.True(s.Speed > cruise - 0.5f, $"{s.Speed * 3.6f:0.0} of {cruise * 3.6f:0.0} km/h");
         Assert.True(cruise < 65f / 3.6f * 0.8f, $"{cruise * 3.6f:0} km/h");
     }
 

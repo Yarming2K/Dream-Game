@@ -70,7 +70,9 @@ public static class GroundGlide
             want = going ? Mobility.TopSpeed(input.MassKg, input.PowerKw * thr, input.Crr, input.DragArea, input.TopSpeed * 3.6f) : 0f;
             float p = input.PowerKw * 1000f * Mobility.DrivetrainEfficiency * thr;
             float push = Math.Min(p / Math.Max(Math.Abs(s.Speed), 2.5f), 0.5f * input.MassKg * GunMath.Gravity);
-            accel = Math.Max(0.3f, (push - Mobility.ResistanceForce(input.MassKg, s.Speed, input.Crr, input.DragArea)) / input.MassKg);
+            // (Near its cruising speed the push barely beats the resistance, so it creeps up to it as on full physics;
+            // a floor of 0.3 m/s² here had gliding tanks lapping at 32 km/h where on full physics they did 23.)
+            accel = Math.Max(0.02f, (push - Mobility.ResistanceForce(input.MassKg, s.Speed, input.Crr, input.DragArea)) / input.MassKg);
         }
         else want = going ? input.Throttle * input.TopSpeed : 0f;
 
