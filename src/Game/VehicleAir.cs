@@ -379,8 +379,7 @@ public partial class VehicleBody
         _heightQuery ??= new PhysicsRayQueryParameters3D { CollisionMask = GridRegistry.Layers.World | GridRegistry.Layers.Structures, Exclude = OwnRids() };
         _heightQuery.From = comW;
         _heightQuery.To = comW + Vector3.Down * 600f;
-        Godot.Collections.Dictionary hit = space.IntersectRay(_heightQuery);
-        float ground = hit.Count > 0 ? hit["position"].AsVector3().Y : -600f;
+        float ground = Rays.Cast(space, _heightQuery, "aircraft height", out Rays.Hit hit) ? hit.Position.Y : -600f;
         float bottom = CenterOfMass.Y - (Analysis.Min.Y - 0.5f) * Conv.CS;
         HeightAboveGroundM = Mathf.Max(0, comW.Y - Mathf.Max(ground, Ocean.Level) - bottom);
         OnGround = Wheels.Any(w => w.Contact) || HeightAboveGroundM < 0.35f;
@@ -1155,8 +1154,7 @@ void fragment() {
             {
                 _bombQuery.From = p;
                 _bombQuery.To = next;
-                Godot.Collections.Dictionary hit = space.IntersectRay(_bombQuery);
-                if (hit.Count > 0) return hit["position"].AsVector3();
+                if (Rays.Cast(space, _bombQuery, "bomb aim", out Rays.Hit hit)) return hit.Position;
             }
 
             if (p.Y > Ocean.Level && next.Y <= Ocean.Level) return p.Lerp(next, (p.Y - Ocean.Level) / (p.Y - next.Y));

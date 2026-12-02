@@ -255,19 +255,20 @@ public partial class Combat : Node3D
         float bodyT = float.PositiveInfinity;
         IHittable body = null;
         Vector3 bodyPos = Vector3.Zero;
-        Godot.Collections.Dictionary bodyHit = null;
+        Rays.Hit bodyHit = default;
+        bool hitBody = false;
         if (WorldQuery.PeopleNear(from, to, 3f))
         {
             _bodyQuery ??= new PhysicsRayQueryParameters3D { CollisionMask = GridRegistry.Layers.Characters | GridRegistry.Layers.Targets };
             _bodyQuery.From = from;
             _bodyQuery.To = to;
             _bodyQuery.Exclude = p.Ignore.IsValid ? new Godot.Collections.Array<Rid> { p.Ignore } : null;
-            bodyHit = GetWorld3D().DirectSpaceState.IntersectRay(_bodyQuery);
+            hitBody = Rays.Cast(GetWorld3D().DirectSpaceState, _bodyQuery, "shells near people", out bodyHit, collider: true);
         }
 
-        if (bodyHit != null && bodyHit.Count > 0 && bodyHit["collider"].AsGodotObject() is IHittable h)
+        if (hitBody && bodyHit.Collider is IHittable h)
         {
-            bodyPos = bodyHit["position"].AsVector3();
+            bodyPos = bodyHit.Position;
             float t = from.DistanceTo(bodyPos);
             if (t < terrainT)
             {

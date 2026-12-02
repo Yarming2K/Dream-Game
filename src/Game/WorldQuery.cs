@@ -156,10 +156,9 @@ public static class WorldQuery
         _query.To = to;
         _query.CollisionMask = GridRegistry.Layers.World;
         _query.Exclude = null;
-        Godot.Collections.Dictionary hit = context.GetWorld3D().DirectSpaceState.IntersectRay(_query);
-        if (hit.Count == 0) return false;
-        point = hit["position"].AsVector3();
-        normal = hit["normal"].AsVector3();
+        if (!Rays.Cast(context.GetWorld3D().DirectSpaceState, _query, "ground near scenery", out Rays.Hit hit)) return false;
+        point = hit.Position;
+        normal = hit.Normal;
         return true;
     }
 

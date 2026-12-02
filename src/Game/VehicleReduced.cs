@@ -306,11 +306,10 @@ public partial class VehicleBody
         _aheadQuery ??= new PhysicsRayQueryParameters3D { CollisionMask = GridRegistry.Layers.All, Exclude = OwnRids() };
         _aheadQuery.From = from;
         _aheadQuery.To = from + fwd * len;
-        Godot.Collections.Dictionary hit = GetWorld3D().DirectSpaceState.IntersectRay(_aheadQuery);
-        if (hit.Count == 0) return false;
+        if (!Rays.Cast(GetWorld3D().DirectSpaceState, _aheadQuery, "gliding look-ahead", out Rays.Hit hit, collider: true)) return false;
         // (Another machine is followed instead: see MachineInPath.)
-        if (HostOf(hit["collider"].AsGodotObject()) != null) return false;
-        Vector3 p = hit["position"].AsVector3();
+        if (HostOf(hit.Collider) != null) return false;
+        Vector3 p = hit.Position;
         // (The island itself, met going up a slope, doesn't count.)
         return p.Y > WorldQuery.Ground.HeightAt(p.X, p.Z) + 0.5f;
     }

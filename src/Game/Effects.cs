@@ -256,8 +256,13 @@ public static class Effects
             float t = u * fx.Life / seconds;
             float k = Mathf.Max(0, 1f - t);
             if (flicker) k *= 0.8f + 0.2f * Rng.Randf();
+            if (k <= 0)
+            {
+                if (light.Visible) light.Visible = false;
+                return;
+            }
+
             light.LightEnergy = energy * k * k;
-            light.Visible = k > 0;
         });
     }
 
@@ -276,12 +281,22 @@ public static class Effects
             Scale = Vector3.One * size * Rng.RandfRange(0.85f, 1.15f),
         };
         fx.AddChild(mi);
+        bool shown = true;
         Chain(fx, u =>
         {
+            if (!shown) return;
             float t = u * fx.Life / seconds;
             float k = Mathf.Max(0, 1f - t);
+            // (Once faded out it's hidden and left alone: setting both every frame for the rest of the effect's life
+            // was two calls into the engine per flash per frame.)
+            if (k <= 0)
+            {
+                mi.Visible = false;
+                shown = false;
+                return;
+            }
+
             mi.Transparency = 1f - k;
-            mi.Visible = k > 0;
         });
     }
 

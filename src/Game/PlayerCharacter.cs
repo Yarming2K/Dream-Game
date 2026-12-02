@@ -487,8 +487,7 @@ public partial class PlayerCharacter : CharacterBody3D, ICharacter
         Vector3 from = Camera.GlobalPosition;
         Vector3 to = from - Camera.GlobalTransform.Basis.Z * range;
         var q = PhysicsRayQueryParameters3D.Create(from, to, GridRegistry.Layers.Vehicles, new Godot.Collections.Array<Rid> { GetRid() });
-        Godot.Collections.Dictionary hit = GetWorld3D().DirectSpaceState.IntersectRay(q);
-        return hit.Count > 0 ? VehicleBody.HostOf(hit["collider"].AsGodotObject()) as VehicleBody : null;
+        return Rays.Cast(GetWorld3D().DirectSpaceState, q, "player looking", out Rays.Hit hit, collider: true) ? VehicleBody.HostOf(hit.Collider) as VehicleBody : null;
     }
 
     // ---------- Damage ----------

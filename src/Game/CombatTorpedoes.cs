@@ -12,6 +12,8 @@ namespace DreamGame.Game;
 /// </summary>
 public partial class Combat
 {
+    private PhysicsRayQueryParameters3D _torpedoQuery;
+
     private sealed class TorpedoRun
     {
         public IGridHost Owner;
@@ -101,10 +103,12 @@ public partial class Combat
                 continue;
             }
 
-            Godot.Collections.Dictionary ground = space.IntersectRay(PhysicsRayQueryParameters3D.Create(from, to, GridRegistry.Layers.World));
-            if (ground.Count > 0)
+            _torpedoQuery ??= new PhysicsRayQueryParameters3D { CollisionMask = GridRegistry.Layers.World };
+            _torpedoQuery.From = from;
+            _torpedoQuery.To = to;
+            if (Rays.Cast(space, _torpedoQuery, "torpedoes", out Rays.Hit ground))
             {
-                if (armed) Detonate(t, ground["position"].AsVector3());
+                if (armed) Detonate(t, ground.Position);
                 else t.Visual?.QueueFree();
                 _torpedoes.RemoveAt(i);
                 continue;

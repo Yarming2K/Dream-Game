@@ -751,6 +751,7 @@ public partial class VehicleBody
         if (def.IsWheelLike)
         {
             Wheels.Clear();
+            _trackWheels = -1;
             SetupWheels();
         }
 

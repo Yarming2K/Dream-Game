@@ -115,10 +115,9 @@ public partial class Combat
             _bodyQuery.From = from;
             _bodyQuery.To = end;
             _bodyQuery.Exclude = null;
-            Godot.Collections.Dictionary hit = GetWorld3D().DirectSpaceState.IntersectRay(_bodyQuery);
-            if (hit.Count > 0 && hit["collider"].AsGodotObject() is IHittable person)
+            if (Rays.Cast(GetWorld3D().DirectSpaceState, _bodyQuery, "beam at people", out Rays.Hit hit, collider: true) && hit.Collider is IHittable person)
             {
-                Vector3 at = hit["position"].AsVector3();
+                Vector3 at = hit.Position;
                 person.TakeHit(damage * 1.5f * Strength(from.DistanceTo(at)), at, dir, byPlayer);
                 AddBeam(from, at);
                 return at;

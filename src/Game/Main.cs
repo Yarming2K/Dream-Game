@@ -18,6 +18,7 @@ public partial class Main : Node
         GameInput.Register();
         Sfx.SetupBuses();
         FrameClock.Install(this);
+        AddChild(new FxRunner { Name = "FxRunner" });
         Bench.Parse(OS.GetCmdlineUserArgs());
         if (Bench.PhysicsHz > 0)
         {

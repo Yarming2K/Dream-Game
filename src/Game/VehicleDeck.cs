@@ -40,10 +40,10 @@ public partial class VehicleBody
         _deckQuery ??= new PhysicsRayQueryParameters3D { CollisionMask = GridRegistry.Layers.All, Exclude = OwnRids() };
         _deckQuery.From = from;
         _deckQuery.To = to;
-        Godot.Collections.Dictionary hit = GetWorld3D().DirectSpaceState.IntersectRay(_deckQuery);
-        if (hit.Count == 0 || HostOf(hit["collider"].AsGodotObject()) is not VehicleBody host || host.Model == null) return (null, default, null);
+        if (!Rays.Cast(GetWorld3D().DirectSpaceState, _deckQuery, "deck under aircraft", out Rays.Hit hit, collider: true) ||
+            HostOf(hit.Collider) is not VehicleBody host || host.Model == null) return (null, default, null);
         // Just inside the face that was hit, in the ship's own grid.
-        Vector3 local = host.GlobalTransform.AffineInverse() * (hit["position"].AsVector3() - hit["normal"].AsVector3() * (Conv.CS * 0.3f));
+        Vector3 local = host.GlobalTransform.AffineInverse() * (hit.Position - hit.Normal * (Conv.CS * 0.3f));
         Int3 cell = CellAt(local);
         // A wire crossed since the last step counts too (at landing speed the plane covers more than a cell a step).
         if (_deckLastHost == host && _deckLast.DistanceTo(local) < 6f)

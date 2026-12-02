@@ -30,6 +30,10 @@ public partial class TestRange
     private readonly List<(double nodes, int awake, int shapes, int colliderUpdates, int vehicles, int reduced)> _benchCounts = new();
     private readonly HashSet<int> _benchShotAt = new();
 
+    /// <summary>Physics ray queries over the measured seconds, by who asked (see Rays).</summary>
+    private readonly Dictionary<string, long> _benchRays = new();
+    private int _benchRaySeconds;
+
     private void BenchStart()
     {
         _benchDir = Bench.Folder();
@@ -260,7 +264,11 @@ public partial class TestRange
         System.TimeSpan gcNow = System.GC.GetTotalPauseDuration();
         double gc = (gcNow - _benchGc).TotalMilliseconds / frames;
         _benchGc = gcNow;
-        if (_benchT < BenchWarmup) return;
+        if (_benchT < BenchWarmup)
+        {
+            Rays.TakeCounts();
+            return;
+        }
 
         int vehicles = 0, awake = 0, shapes = 0;
         var heavy = new List<(string name, int batches, int shapes)>();
@@ -320,6 +328,8 @@ public partial class TestRange
         if (shot == "") _benchRows.Add((_benchT, fps, perf, heavyText, clock, steps, gc));
         double nodes = Performance.GetMonitor(Performance.Monitor.ObjectNodeCount);
         _benchCounts.Add((nodes, awake, shapes, colliderUpdates, vehicles, VehicleBody.ReducedNow));
+        foreach ((string who, int n) in Rays.TakeCounts()) _benchRays[who] = _benchRays.GetValueOrDefault(who) + n;
+        _benchRaySeconds++;
 
         if (_benchT >= Bench.Seconds) BenchFinish();
     }
@@ -410,6 +420,9 @@ public partial class TestRange
                              $"{_benchCounts.Average(x => x.awake):0} bodies awake, {_benchCounts.Average(x => x.shapes):0} collision shapes, " +
                              $"{_benchCounts.Average(x => x.colliderUpdates):0.0} collider updates a second");
             if (worst.heavy != "") s.AppendLine($"Heaviest near the camera then: {worst.heavy}");
+            if (_benchRays.Count > 0 && _benchRaySeconds > 0)
+                s.AppendLine("Physics ray queries a second, by who asked: " +
+                             string.Join(" · ", _benchRays.OrderByDescending(r => r.Value).Select(r => $"{r.Key} {r.Value / (double)_benchRaySeconds:0}")));
         }
 
         if (_benchRealTime > 0 && _benchGameTime / _benchRealTime < 0.97)

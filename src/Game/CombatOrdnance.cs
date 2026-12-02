@@ -12,6 +12,8 @@ namespace DreamGame.Game;
 /// </summary>
 public partial class Combat
 {
+    private PhysicsRayQueryParameters3D _ordnanceQuery;
+
     private sealed class BombRun
     {
         public IGridHost Owner;
@@ -251,8 +253,10 @@ public partial class Combat
         Vector3 dir = seg / len;
         float best = float.PositiveInfinity;
 
-        Godot.Collections.Dictionary ground = space.IntersectRay(PhysicsRayQueryParameters3D.Create(from, to, GridRegistry.Layers.World));
-        if (ground.Count > 0) best = from.DistanceTo(ground["position"].AsVector3());
+        _ordnanceQuery ??= new PhysicsRayQueryParameters3D { CollisionMask = GridRegistry.Layers.World };
+        _ordnanceQuery.From = from;
+        _ordnanceQuery.To = to;
+        if (Rays.Cast(space, _ordnanceQuery, "missiles and bombs", out Rays.Hit ground)) best = from.DistanceTo(ground.Position);
         if (from.Y > Ocean.Level && to.Y <= Ocean.Level) best = Mathf.Min(best, len * (from.Y - Ocean.Level) / (from.Y - to.Y));
 
         CollectGridHits(from, dir, Mathf.Min(len, best));

@@ -159,6 +159,9 @@ public partial class VehicleBody : RigidBody3D, IGridHost
 
     private float _crr;
     private float _governor;
+
+    /// <summary>How many of its wheels are tracks (worked out when first needed; -1 until then, and again when wheels change).</summary>
+    private int _trackWheels = -1;
     private float _k;
     private float _c;
     private float _yawInertia;
@@ -352,6 +355,7 @@ public partial class VehicleBody : RigidBody3D, IGridHost
 
         CheckPlayerSeat();
         Wheels.RemoveAll(w => !w.Block.Alive || !Model.Blocks.ContainsKey(w.Block.Cell));
+        _trackWheels = -1;
         int tracks = Wheels.Count(w => w.Kind == BlockKind.Track);
         float trackFraction = Wheels.Count > 0 ? tracks / (float)Wheels.Count : 0;
         _crr = Mobility.RollingResistance(trackFraction);
@@ -678,12 +682,11 @@ public partial class VehicleBody : RigidBody3D, IGridHost
                 space ??= GetWorld3D().DirectSpaceState;
                 _wheelQuery.From = mount;
                 _wheelQuery.To = end;
-                Godot.Collections.Dictionary hit = space.IntersectRay(_wheelQuery);
-                w.Contact = hit.Count > 0;
+                w.Contact = Rays.Cast(space, _wheelQuery, "wheels", out Rays.Hit hit);
                 if (w.Contact)
                 {
-                    w.HitPos = hit["position"].AsVector3();
-                    w.HitNormal = hit["normal"].AsVector3();
+                    w.HitPos = hit.Position;
+                    w.HitNormal = hit.Normal;
                 }
             }
 
@@ -775,19 +778,21 @@ public partial class VehicleBody : RigidBody3D, IGridHost
             if (w.Kind != BlockKind.Track) w.Spin += vLong / w.Radius * dt;
         }
 
-        if (sumF != Vector3.Zero) ApplyCentralForce(sumF);
-        if (sumT != Vector3.Zero) ApplyTorque(sumT);
-
         // Tracks skid-steer; a little assist keeps turning predictable.
         if (trackContacts > 0 && canDrive && Mathf.Abs(steer) > 0.01f)
         {
             float yawRate = ang.Dot(up);
             float target = -steer * 0.9f * (1f - 0.5f * Mathf.Clamp(Mathf.Abs(speed) / 15f, 0, 1));
             float torque = Mathf.Clamp((target - yawRate) * _yawInertia * 3f, -_yawInertia * 2f, _yawInertia * 2f);
-            ApplyTorque(up * torque * (trackContacts / (float)Mathf.Max(Wheels.Count(w => w.Kind == BlockKind.Track), 1)));
+            if (_trackWheels < 0) _trackWheels = Wheels.Count(w => w.Kind == BlockKind.Track);
+            sumT += up * torque * (trackContacts / (float)Mathf.Max(_trackWheels, 1));
         }
 
-        if (!IsAir) ApplyCentralForce(-vel * vel.Length() * 0.5f * Mobility.AirDensity * Analysis.DragArea);
+        if (!IsAir) sumF += -vel * vel.Length() * 0.5f * Mobility.AirDensity * Analysis.DragArea;
+        // Everything above in one push and one twist (the steering assist and air drag were two more calls into the
+        // engine per machine per step; the cloud profile of the big drill had those calls at 2.5% of all its time).
+        if (sumF != Vector3.Zero) ApplyCentralForce(sumF);
+        if (sumT != Vector3.Zero) ApplyTorque(sumT);
 
         // Landing gear folds up once the aircraft is well off the ground, and comes down again for landing.
         bool gearDown = !IsAir || OnGround || HeightAboveGroundM < GearDownM;

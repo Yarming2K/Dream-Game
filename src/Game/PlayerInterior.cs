@@ -50,11 +50,10 @@ public partial class PlayerCharacter
             };
             _deckQuery.From = GlobalPosition + Vector3.Up * 0.3f;
             _deckQuery.To = GlobalPosition + Vector3.Down * (Climbing ? 0.2f : 0.45f);
-            _deckQuery.Exclude = new Godot.Collections.Array<Rid> { GetRid() };
-            Godot.Collections.Dictionary hit = GetWorld3D().DirectSpaceState.IntersectRay(_deckQuery);
-            if (hit.Count > 0)
+            _deckQuery.Exclude ??= new Godot.Collections.Array<Rid> { GetRid() };
+            if (Rays.Cast(GetWorld3D().DirectSpaceState, _deckQuery, "deck under player", out Rays.Hit hit, collider: true))
             {
-                GodotObject c = hit["collider"].AsGodotObject();
+                GodotObject c = hit.Collider;
                 under = VehicleBody.HostOf(c);
                 frame = under != null ? c as Node3D : null;
             }
