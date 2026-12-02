@@ -254,6 +254,17 @@ public partial class VehicleBody
             if (h is DebrisBody && h.Radius < Radius * 0.6f) continue;
             float reach = (Radius + h.Radius) * 0.5f;
             if (!InPath(at, fwd, b.GlobalPosition, len + reach, reach * 0.9f)) continue;
+            // One already turning out of its way (off to one side, and out of its path in a second's time) isn't waited
+            // for, as a driver doesn't brake for a car turning off: the glide check's queues formed behind tanks doing
+            // the U-turn at the end of the track.
+            if (h is VehicleBody turning && turning.Velocity.LengthSquared() > 0.25f)
+            {
+                Vector3 off = b.GlobalPosition - at;
+                off.Y = 0;
+                if (Mathf.Abs(off.Dot(fwd.Cross(Vector3.Up))) > reach * 0.35f &&
+                    !InPath(at, fwd, b.GlobalPosition + turning.Velocity * 1f, len + reach, reach * 0.9f))
+                    continue;
+            }
             // (Only one that's itself trying to go: a wreck, or a tank stopped to shoot, is always waited for. The
             // second glide check had a tank edging into a wreck.)
             if (h is VehicleBody o && o.Reduced && o.CanDrive && !o.Braking && o.Throttle > 0.01f)
