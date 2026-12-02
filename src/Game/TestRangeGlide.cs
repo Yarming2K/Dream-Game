@@ -155,6 +155,8 @@ public partial class TestRange
             _glideBlasts.Add($"  Blast at {at} s beside a gliding tank {dist:0} m away: shoved {shove:0.0} m/s, a second later " +
                              $"{(t.Reduced ? "still gliding" : "on full physics")} {(ok ? "OK" : "(CHECK)")} at {t.Velocity.Length() * 3.6f:0} km/h, " +
                              $"lost {lost} of {blocks} blocks {(lost > 0 ? "OK" : "(CHECK: no damage)")}");
+            // The wreck is cleared off the track, so it doesn't hold up the laps that follow (a test's leftover, not a battle's).
+            t.Vanish();
         }
     }
 

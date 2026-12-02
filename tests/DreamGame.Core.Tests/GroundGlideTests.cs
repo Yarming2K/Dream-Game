@@ -45,6 +45,18 @@ public class GroundGlideTests
     }
 
     [Fact]
+    public void With_its_drive_given_it_cruises_where_its_engine_can_hold_it_not_at_the_governor()
+    {
+        // A 30 t tank with 400 kW on tracks: on full physics, at 0.8 throttle, its engine holds it well under 65 km/h.
+        var s = At(0, 0);
+        var input = Drive(0.8f) with { TopSpeed = 65f / 3.6f, PowerKw = 400f, MassKg = 30000f, Crr = 0.06f, DragArea = 6f };
+        Run(ref s, input, (_, _) => 5f, 40f);
+        float cruise = Mobility.TopSpeed(30000f, 320f, 0.06f, 6f, 65f);
+        Assert.Equal(cruise, s.Speed, 1);
+        Assert.True(cruise < 65f / 3.6f * 0.8f, $"{cruise * 3.6f:0} km/h");
+    }
+
+    [Fact]
     public void Behind_another_machine_it_slows_to_its_speed_instead_of_stopping()
     {
         var s = At(0, 0);

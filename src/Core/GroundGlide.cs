@@ -43,6 +43,15 @@ public static class GroundGlide
 
         /// <summary>Another machine ahead: no faster than this (m/s), so it follows rather than stopping and starting.</summary>
         public float? Limit;
+
+        /// <summary>
+        /// The machine's drive (kW, kg, rolling resistance, drag area m²), so it speeds up and cruises as it does on full
+        /// physics: the throttle's share of the engine's power against rolling and air resistance, never past the
+        /// governor (<see cref="TopSpeed"/>). Without them (mass 0), the simple figures above, at throttle × top speed.
+        /// (The glide check found gliding tanks racing at throttle × governor, 52 km/h, where on full physics the same
+        /// tanks' engines held them to about 25, so they caught up and sat behind the others half the time.)
+        /// </summary>
+        public float PowerKw, MassKg, Crr, DragArea;
     }
 
     /// <summary>
@@ -51,9 +60,22 @@ public static class GroundGlide
     /// </summary>
     public static bool Step(ref State s, in Input input, Func<float, float, float> height, float reach, float dt, out Vector3 up, out Vector3 along)
     {
-        float want = input.CanDrive && !input.Braking ? input.Throttle * input.TopSpeed : 0f;
+        bool going = input.CanDrive && !input.Braking && input.Throttle > 0.01f;
+        float want, accel = Accel;
+        if (input.MassKg > 0 && input.PowerKw > 0)
+        {
+            // As on full physics: the throttle's share of the power pushes (no more than grip allows at a crawl), and
+            // rolling and air resistance hold it back.
+            float thr = Math.Clamp(input.Throttle, 0f, 1f);
+            want = going ? Mobility.TopSpeed(input.MassKg, input.PowerKw * thr, input.Crr, input.DragArea, input.TopSpeed * 3.6f) : 0f;
+            float p = input.PowerKw * 1000f * Mobility.DrivetrainEfficiency * thr;
+            float push = Math.Min(p / Math.Max(Math.Abs(s.Speed), 2.5f), 0.5f * input.MassKg * GunMath.Gravity);
+            accel = Math.Max(0.3f, (push - Mobility.ResistanceForce(input.MassKg, s.Speed, input.Crr, input.DragArea)) / input.MassKg);
+        }
+        else want = going ? input.Throttle * input.TopSpeed : 0f;
+
         if (input.Limit is float limit && want > limit) want = Math.Max(0f, limit);
-        float speed = MoveToward(s.Speed, want, (want > s.Speed ? Accel : Brake) * dt);
+        float speed = MoveToward(s.Speed, want, (want > s.Speed ? accel : Brake) * dt);
         if (input.Blocked && speed > 0) speed = 0;
 
         float turn = TurnRate * (1f - 0.5f * Math.Clamp(Math.Abs(speed) / 15f, 0f, 1f));

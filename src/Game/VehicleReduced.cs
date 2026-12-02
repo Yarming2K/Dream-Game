@@ -164,7 +164,7 @@ public partial class VehicleBody
         var input = new GroundGlide.Input
         {
             Throttle = Throttle, Steer = Steer, Braking = Braking, CanDrive = CanDrive, TopSpeed = _governor, Blocked = _blockedAhead,
-            Limit = _followLimit,
+            Limit = _followLimit, PowerKw = UsablePowerKw, MassKg = Mass, Crr = _crr, DragArea = Analysis.DragArea,
         };
         _groundAt ??= (x, z) => WorldQuery.Ground.HeightAt(x, z);
         if (!GroundGlide.Step(ref state, input, _groundAt, Mathf.Max(1.5f, Radius * 0.45f), dt, out System.Numerics.Vector3 up, out System.Numerics.Vector3 along))
@@ -215,7 +215,9 @@ public partial class VehicleBody
             if (h == this || h.Body is not Node3D b || !IsInstanceValid(b) || h.Model.Blocks.Count == 0) continue;
             float reach = (Radius + h.Radius) * 0.5f;
             if (!InPath(at, fwd, b.GlobalPosition, len + reach, reach * 0.9f)) continue;
-            if (h is VehicleBody o && o.Reduced)
+            // (Only one that's itself trying to go: a wreck, or a tank stopped to shoot, is always waited for. The
+            // second glide check had a tank edging into a wreck.)
+            if (h is VehicleBody o && o.Reduced && o.CanDrive && !o.Braking && o.Throttle > 0.01f)
             {
                 Vector3 ofwd = -o.GlobalBasis.Z;
                 ofwd.Y = 0;
