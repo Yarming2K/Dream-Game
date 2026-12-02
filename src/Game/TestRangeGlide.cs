@@ -104,7 +104,7 @@ public partial class TestRange
             // How fast the tanks go, gliding and on full physics (after the first seconds, once they're all moving).
             if (_benchT > 8f)
                 foreach ((VehicleBody v, _) in _glide)
-                    if (IsInstanceValid(v) && v.CanDrive)
+                    if (IsInstanceValid(v) && v.CanDrive && !_glideBlasted.Contains(v))
                     {
                         float kmh = v.Velocity.Length() * 3.6f;
                         if (v.Reduced) _glideSpeedReduced.Add(kmh);

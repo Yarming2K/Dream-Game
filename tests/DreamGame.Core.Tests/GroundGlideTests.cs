@@ -45,6 +45,18 @@ public class GroundGlideTests
     }
 
     [Fact]
+    public void Behind_another_machine_it_slows_to_its_speed_instead_of_stopping()
+    {
+        var s = At(0, 0);
+        Run(ref s, Drive(), (_, _) => 5f, 6f);
+        Assert.True(s.Speed > 10f);
+        Run(ref s, Drive() with { Limit = 4f }, (_, _) => 5f, 3f);
+        Assert.Equal(4f, s.Speed, 3);
+        Run(ref s, Drive() with { Limit = 0f }, (_, _) => 5f, 1f);
+        Assert.Equal(0f, s.Speed, 3);
+    }
+
+    [Fact]
     public void Full_steer_right_turns_it_right_at_about_a_tanks_pivot()
     {
         var s = At(0, 0);

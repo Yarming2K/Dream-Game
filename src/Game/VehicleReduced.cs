@@ -63,6 +63,7 @@ public partial class VehicleBody
     private Vector3 _kinVel;
     private float _kinSpeed, _rideHeight, _lookAheadT, _noReduceT, _settleT, _stuckT;
     private bool _blockedAhead;
+    private float? _followLimit;
     private PhysicsRayQueryParameters3D _aheadQuery;
 
     private bool MayReduce(bool playerDrives) =>
@@ -147,14 +148,23 @@ public partial class VehicleBody
             _lookAheadT = 0.25f;
             Vector3 flat = -xf.Basis.Z;
             flat.Y = 0;
-            float len = Mathf.Abs(_kinSpeed) + 3f;
-            _blockedAhead = _kinSpeed > 0.2f && flat.LengthSquared() > 1e-4f &&
-                            (MachineInPath(xf.Origin, flat.Normalized(), len) || SomethingAhead(xf.Origin, flat.Normalized(), len));
+            float len = Mathf.Abs(_kinSpeed) * 1.5f + 6f;
+            _followLimit = null;
+            _blockedAhead = false;
+            if (flat.LengthSquared() > 1e-4f && Throttle > 0.01f)
+            {
+                flat = flat.Normalized();
+                // Another machine ahead: follow it, keeping a few metres back; anything else in the way: stop.
+                if (MachineInPath(xf.Origin, flat, len, out float gap, out float aheadSpeed))
+                    _followLimit = gap < 3f ? 0f : Mathf.Max(0f, aheadSpeed) + (gap - 3f) * 0.5f;
+                _blockedAhead = _kinSpeed > 0.2f && SomethingAhead(xf.Origin, flat, Mathf.Abs(_kinSpeed) + 3f);
+            }
         }
 
         var input = new GroundGlide.Input
         {
             Throttle = Throttle, Steer = Steer, Braking = Braking, CanDrive = CanDrive, TopSpeed = _governor, Blocked = _blockedAhead,
+            Limit = _followLimit,
         };
         _groundAt ??= (x, z) => WorldQuery.Ground.HeightAt(x, z);
         if (!GroundGlide.Step(ref state, input, _groundAt, Mathf.Max(1.5f, Radius * 0.45f), dt, out System.Numerics.Vector3 up, out System.Numerics.Vector3 along))
@@ -189,13 +199,15 @@ public partial class VehicleBody
     private static readonly System.Collections.Generic.List<IGridHost> NearHosts = new();
 
     /// <summary>
-    /// Another machine in its path within the next stretch: ahead of it, within its track's width. (A ray straight
-    /// ahead misses one closing in from the side where two columns merge: the first glide check had gliding tanks
-    /// driving into each other there.) Two gliding tanks in each other's path, meeting side on, would both wait for
-    /// ever, so the one that came into the world first goes on.
+    /// The nearest other machine in its path within the next stretch: ahead of it, within its track's width, with the
+    /// gap to it and how fast it's going this way. (A ray straight ahead misses one closing in from the side where two
+    /// columns merge: the first glide check had gliding tanks driving into each other there.) Two gliding tanks in each
+    /// other's path, meeting side on, would both wait for ever, so the one that came into the world first goes on.
     /// </summary>
-    private bool MachineInPath(Vector3 at, Vector3 fwd, float len)
+    private bool MachineInPath(Vector3 at, Vector3 fwd, float len, out float gap, out float aheadSpeed)
     {
+        gap = float.MaxValue;
+        aheadSpeed = 0;
         NearHosts.Clear();
         WorldQuery.HostsNear(at + fwd * len * 0.5f, len * 0.5f + Radius * 2f, NearHosts);
         foreach (IGridHost h in NearHosts)
@@ -212,10 +224,15 @@ public partial class VehicleBody
                     continue;
             }
 
-            return true;
+            Vector3 to = b.GlobalPosition - at;
+            to.Y = 0;
+            float g = to.Dot(fwd) - reach;
+            if (g >= gap) continue;
+            gap = g;
+            aheadSpeed = h is VehicleBody ov ? ov.Velocity.Dot(fwd) : 0f;
         }
 
-        return false;
+        return gap < float.MaxValue;
     }
 
     /// <summary>Whether a point lies ahead of <paramref name="from"/> along <paramref name="fwd"/>, within a length and a half-width.</summary>
@@ -236,6 +253,8 @@ public partial class VehicleBody
         _aheadQuery.To = from + fwd * len;
         Godot.Collections.Dictionary hit = GetWorld3D().DirectSpaceState.IntersectRay(_aheadQuery);
         if (hit.Count == 0) return false;
+        // (Another machine is followed instead: see MachineInPath.)
+        if (HostOf(hit["collider"].AsGodotObject()) != null) return false;
         Vector3 p = hit["position"].AsVector3();
         // (The island itself, met going up a slope, doesn't count.)
         return p.Y > WorldQuery.Ground.HeightAt(p.X, p.Z) + 0.5f;
