@@ -56,7 +56,16 @@ $runs = @(
     @("look-mule", "look", 30, "--design=Mule")
 )
 if ($Quick) { $runs = $runs | Where-Object { $_[1] -in @("look", "idle", "movers") } }
-if ($Perf) { $runs = $runs | Where-Object { $_[0] -in @("idle", "deck", "drill", "bigdrill") } }
+if ($Perf) {
+    $runs = $runs | Where-Object { $_[0] -in @("idle", "deck", "drill", "bigdrill") }
+    # The big drill again with each comparison switch: each puts back an old way (to see what the change saved) or
+    # tries a new one (to see what it would save). Shorter runs: the big drill runs at a fraction of real time.
+    $runs += ,@("bigdrill-old-ai", "bigdrill", 40, "--ai-every-step")
+    $runs += ,@("bigdrill-old-colliders", "bigdrill", 40, "--colliders-now")
+    $runs += ,@("bigdrill-visuals-per-frame", "bigdrill", 40, "--visuals-per-frame")
+    $runs += ,@("bigdrill-30hz", "bigdrill", 40, "--physics-hz=30")
+    $runs += ,@("bigdrill-short", "bigdrill", 40, "")
+}
 
 $report.Add("`n## Runs")
 foreach ($r in $runs) {
@@ -83,7 +92,7 @@ foreach ($r in $runs) {
         $csv = Import-Csv -Encoding UTF8 "$($folder.FullName)\bench.csv"
         if ($csv) {
             # Where a frame's time goes (the game's frame clock), then what was on screen.
-            $cols = "frame_ms", "physics_steps", "engine_ms", "physics_code_ms", "frame_code_ms", "draw_cpu_ms", "draw_gpu_ms", "gc_ms", "draw_calls", "objects", "shells", "vehicles"
+            $cols = "frame_ms", "physics_steps", "engine_ms", "physics_code_ms", "queued_ms", "frame_code_ms", "draw_cpu_ms", "draw_gpu_ms", "other_ms", "gc_ms", "draw_calls", "objects", "nodes", "shells", "vehicles"
             $avg = foreach ($c in $cols) { "$c " + [math]::Round(($csv | Measure-Object -Property $c -Average).Average, 2) }
             $report.Add("Averages: " + ($avg -join ", ") + "; worst frame_ms " + [math]::Round(($csv | Measure-Object -Property frame_ms -Maximum).Maximum, 1))
         }

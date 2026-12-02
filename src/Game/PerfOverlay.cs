@@ -27,7 +27,12 @@ public partial class PerfOverlay : PanelContainer
         _text.MouseFilter = MouseFilterEnum.Ignore;
         AddChild(_text);
         Visible = false;
+        // Hitches are caught where the frame clock closes a frame, so each line's parts belong to the frame it's about
+        // (caught in the middle of a frame, the game's frame code showed up a frame late).
+        FrameClock.Finished += CatchHitches;
     }
+
+    public override void _ExitTree() => FrameClock.Finished -= CatchHitches;
 
     public void Toggle()
     {
@@ -46,16 +51,13 @@ public partial class PerfOverlay : PanelContainer
     private const double HitchMs = 120;
 
     private static readonly System.Collections.Generic.List<string> Hitches = new();
-    private ulong _lastUs;
     private System.TimeSpan _lastGcPause;
     private int _gen0, _gen1, _gen2, _hitchCount;
     private readonly double[] _frameMs = new double[Perf.Names.Length];
 
     private void CatchHitches()
     {
-        ulong now = Time.GetTicksUsec();
-        double frame = _lastUs == 0 ? 0 : (now - _lastUs) / 1000.0;
-        _lastUs = now;
+        double frame = FrameClock.Last.Total;
         for (int i = 0; i < _frameMs.Length; i++) _frameMs[i] = Perf.TakeFrame(i);
         System.TimeSpan pause = System.GC.GetTotalPauseDuration();
         double gcMs = (pause - _lastGcPause).TotalMilliseconds;
@@ -95,7 +97,6 @@ public partial class PerfOverlay : PanelContainer
 
     public override void _Process(double delta)
     {
-        CatchHitches();
         if (!Visible) return;
         _frames++;
         _timer += (float)delta;
@@ -103,6 +104,7 @@ public partial class PerfOverlay : PanelContainer
         _clock.Steps += last.Steps;
         _clock.Engine += last.Engine;
         _clock.PhysicsCode += last.PhysicsCode;
+        _clock.Queued += last.Queued;
         _clock.FrameCode += last.FrameCode;
         _clock.DrawCpu += last.DrawCpu;
         _clock.DrawGpu += last.DrawGpu;
@@ -149,6 +151,7 @@ public partial class PerfOverlay : PanelContainer
         sb.Append('\n');
         avg.Engine /= frames;
         avg.PhysicsCode /= frames;
+        avg.Queued /= frames;
         avg.FrameCode /= frames;
         avg.DrawCpu /= frames;
         avg.DrawGpu /= frames;

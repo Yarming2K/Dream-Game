@@ -19,6 +19,13 @@ public partial class Main : Node
         Sfx.SetupBuses();
         FrameClock.Install(this);
         Bench.Parse(OS.GetCmdlineUserArgs());
+        if (Bench.PhysicsHz > 0)
+        {
+            // Trying a different physics rate (benchmarks only): drawn smoothly between steps by Godot's interpolation.
+            Engine.PhysicsTicksPerSecond = Bench.PhysicsHz;
+            GetTree().PhysicsInterpolation = true;
+        }
+
         Display.FullRes = Bench.FullRes;
         Window w = GetWindow();
         Display.Fit(w);

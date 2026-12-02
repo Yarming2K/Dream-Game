@@ -27,6 +27,7 @@ public partial class TestRange
     private StringBuilder _benchCsv;
     private readonly List<(float t, double fps, double[] perf, string heavy, FrameClock.Frame clock, double steps, double gc)> _benchRows = new();
     private System.TimeSpan _benchGc;
+    private readonly List<(double nodes, int awake, int shapes, int colliderUpdates, int vehicles)> _benchCounts = new();
     private readonly HashSet<int> _benchShotAt = new();
 
     private void BenchStart()
@@ -34,8 +35,8 @@ public partial class TestRange
         _benchDir = Bench.Folder();
         // Per frame, from the frame clock (see FrameClock): physics steps, the physics engine, the game's physics code,
         // its per-frame code, drawing on the processor and on the graphics card, and garbage collection.
-        _benchCsv = new StringBuilder("t,fps,frame_ms,physics_steps,engine_ms,physics_code_ms,frame_code_ms,draw_cpu_ms,draw_gpu_ms,gc_ms," +
-                                      "draw_calls,objects,triangles_m,vehicles,shells,tracers,effects,lights,nodes,screenshot," +
+        _benchCsv = new StringBuilder("t,fps,frame_ms,physics_steps,engine_ms,physics_code_ms,queued_ms,frame_code_ms,draw_cpu_ms,draw_gpu_ms,other_ms,gc_ms," +
+                                      "draw_calls,objects,triangles_m,vehicles,awake_bodies,shapes,collider_updates,shells,tracers,effects,lights,nodes,screenshot," +
                                       string.Join(",", Perf.Names.Select(n => n.Replace(' ', '_') + "_ms")) + "\n");
         for (int i = 0; i < Perf.Names.Length; i++) Perf.Take(i, out _);
         FrameClock.TakeSums(out _);
@@ -43,7 +44,7 @@ public partial class TestRange
         foreach (int s in new[] { 3, (int)(Bench.Seconds / 2), (int)Bench.Seconds - 2 }) _benchShotAt.Add(s);
         if (Bench.Scene == "village" && Mounted)
         {
-            _mount.GlobalPosition = new Vector3(Terrain.Village.X - 6f, Ground + 1.5f, Terrain.Village.Y - 5f);
+            _mount.Teleport(new Transform3D(_mount.GlobalTransform.Basis, new Vector3(Terrain.Village.X - 6f, Ground + 1.5f, Terrain.Village.Y - 5f)));
             _follow = _mount.GlobalPosition;
             _dist = 38f;
             for (int i = 0; i < 8; i++) _benchShotAt.Add((int)(BenchWarmup + 1 + i * (Bench.Seconds - BenchWarmup - 2) / 8f));
@@ -86,7 +87,7 @@ public partial class TestRange
             // run drove into the armor test plates and sat there.)
             if (Mounted)
             {
-                _mount.GlobalTransform = new Transform3D(new Basis(Vector3.Up, _stripYaw), StripStart + Vector3.Up * VehicleBody.SpawnHeight(_mount.Analysis));
+                _mount.Teleport(new Transform3D(new Basis(Vector3.Up, _stripYaw), StripStart + Vector3.Up * VehicleBody.SpawnHeight(_mount.Analysis)));
                 _follow = _mount.GlobalPosition;
             }
         }
@@ -138,7 +139,8 @@ public partial class TestRange
 
         float speed = _mount.LinearVelocity.Length();
         _benchTopSpeed = Mathf.Max(_benchTopSpeed, speed);
-        float gap = _mount.MoverDrift();
+        // (From 3 s, once the truck has settled where it was put.)
+        float gap = t >= 3f ? _mount.MoverDrift() : 0f;
         if (gap > _benchDrift)
         {
             _benchDrift = gap;
@@ -248,21 +250,26 @@ public partial class TestRange
         var perf = new double[Perf.Names.Length];
         for (int i = 0; i < perf.Length; i++) perf[i] = Perf.Take(i, out _) / frames;
         FrameClock.Frame clock = FrameClock.TakeSums(out int clockFrames);
+        int colliderUpdates = GridView.ColliderUpdates;
+        GridView.ColliderUpdates = 0;
         double steps = clock.Steps / (double)Math.Max(clockFrames, 1);
         System.TimeSpan gcNow = System.GC.GetTotalPauseDuration();
         double gc = (gcNow - _benchGc).TotalMilliseconds / frames;
         _benchGc = gcNow;
         if (_benchT < BenchWarmup) return;
 
-        int vehicles = 0;
+        int vehicles = 0, awake = 0, shapes = 0;
         var heavy = new List<(string name, int batches, int shapes)>();
         foreach (IGridHost h in GridRegistry.Hosts)
         {
             if (h is VehicleBody) vehicles++;
+            // (Godot's own count of awake bodies reads 0 with the Jolt physics engine.)
+            if (h.Body is RigidBody3D rb && IsInstanceValid(rb) && !rb.Freeze && !rb.Sleeping) awake++;
+            if (h.View != null) shapes += h.View.ColliderCount;
             if (h.Body is Node3D hb && IsInstanceValid(hb) && h.View != null && hb.GlobalPosition.DistanceTo(WorldQuery.Viewer) < 400f)
             {
-                (int batches, int shapes, _) = h.View.Stats();
-                heavy.Add((h is VehicleBody hv ? hv.ShortName : hb.Name, batches, shapes));
+                (int batches, int merged, _) = h.View.Stats();
+                heavy.Add((h is VehicleBody hv ? hv.ShortName : hb.Name, batches, merged));
             }
         }
 
@@ -292,11 +299,13 @@ public partial class TestRange
         string F(double v) => v.ToString("0.00", CultureInfo.InvariantCulture);
         _benchCsv.Append(string.Join(",",
             F(_benchT), F(fps), F(1000.0 * span / frames),
-            F(steps), F(clock.Engine), F(clock.PhysicsCode), F(clock.FrameCode), F(clock.DrawCpu), F(clock.DrawGpu), F(gc),
+            F(steps), F(clock.Engine), F(clock.PhysicsCode), F(clock.Queued), F(clock.FrameCode), F(clock.DrawCpu), F(clock.DrawGpu), F(clock.Other), F(gc),
             Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame).ToString("0", CultureInfo.InvariantCulture),
             Performance.GetMonitor(Performance.Monitor.RenderTotalObjectsInFrame).ToString("0", CultureInfo.InvariantCulture),
             F(Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame) / 1e6),
             vehicles.ToString(CultureInfo.InvariantCulture),
+            awake.ToString(CultureInfo.InvariantCulture), shapes.ToString(CultureInfo.InvariantCulture),
+            colliderUpdates.ToString(CultureInfo.InvariantCulture),
             (c?.ShellCount ?? 0).ToString(CultureInfo.InvariantCulture),
             (c?.TracersDrawn ?? 0).ToString(CultureInfo.InvariantCulture),
             FxNode.Live.ToString(CultureInfo.InvariantCulture),
@@ -304,6 +313,8 @@ public partial class TestRange
             Performance.GetMonitor(Performance.Monitor.ObjectNodeCount).ToString("0", CultureInfo.InvariantCulture),
             shot) + "," + string.Join(",", perf.Select(F)) + "\n");
         if (shot == "") _benchRows.Add((_benchT, fps, perf, heavyText, clock, steps, gc));
+        double nodes = Performance.GetMonitor(Performance.Monitor.ObjectNodeCount);
+        _benchCounts.Add((nodes, awake, shapes, colliderUpdates, vehicles));
 
         if (_benchT >= Bench.Seconds) BenchFinish();
     }
@@ -372,7 +383,8 @@ public partial class TestRange
         _benchDone = true;
         File.WriteAllText(Path.Combine(_benchDir, "bench.csv"), _benchCsv.ToString());
         var s = new StringBuilder();
-        s.AppendLine($"Scene: {Bench.Scene}, {Bench.Seconds:0} s, window {GetWindow().Size.X}x{GetWindow().Size.Y}");
+        s.AppendLine($"Scene: {Bench.Scene}, {Bench.Seconds:0} s, window {GetWindow().Size.X}x{GetWindow().Size.Y}" +
+                     (Bench.Variant != "" ? $", switches:{Bench.Variant}" : ""));
         s.AppendLine(Display.Describe());
         s.AppendLine($"Graphics: {RenderingServer.GetVideoAdapterName()} ({RenderingServer.GetVideoAdapterVendor()}), {OS.GetProcessorName()} x{OS.GetProcessorCount()}");
         if (_benchRows.Count > 0)
@@ -386,11 +398,16 @@ public partial class TestRange
             var mean = new FrameClock.Frame
             {
                 Engine = _benchRows.Average(r => r.clock.Engine), PhysicsCode = _benchRows.Average(r => r.clock.PhysicsCode),
+                Queued = _benchRows.Average(r => r.clock.Queued), Total = _benchRows.Average(r => r.clock.Total),
                 FrameCode = _benchRows.Average(r => r.clock.FrameCode), DrawCpu = _benchRows.Average(r => r.clock.DrawCpu),
                 DrawGpu = _benchRows.Average(r => r.clock.DrawGpu),
             };
             s.AppendLine($"Average frame: {FrameClock.Describe(mean, _benchRows.Average(r => r.steps))}; garbage collection {_benchRows.Average(r => r.gc):0.0} ms");
             s.AppendLine("Average per frame in the game's systems: " + string.Join(" · ", Perf.Names.Select((n, i) => $"{n} {_benchRows.Average(r => r.perf[i]):0.00} ms")));
+            if (_benchCounts.Count > 0)
+                s.AppendLine($"Counts (average): {_benchCounts.Average(x => x.vehicles):0} vehicles, {_benchCounts.Average(x => x.nodes):0} nodes, " +
+                             $"{_benchCounts.Average(x => x.awake):0} bodies awake, {_benchCounts.Average(x => x.shapes):0} collision shapes, " +
+                             $"{_benchCounts.Average(x => x.colliderUpdates):0.0} collider updates a second");
             if (worst.heavy != "") s.AppendLine($"Heaviest near the camera then: {worst.heavy}");
         }
 

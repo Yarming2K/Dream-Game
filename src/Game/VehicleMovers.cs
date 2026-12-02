@@ -203,6 +203,18 @@ public partial class VehicleBody
         Sfx.At(GetParent<Node3D>(), View.BlockWorldPos(rt.Block), SoundId.PlaceHeavy, -10f, 0.6f, 8f, delayByDistance: false);
     }
 
+    /// <summary>
+    /// Moves the machine somewhere at once (recovering it, placing it). Its moving parts' bodies are taken out of the
+    /// physics world and put back at the new place: otherwise the engine sweeps them there in one step as if they'd
+    /// moved that far that fast (for a moment they were still where the machine had been, and anything in their way
+    /// would be thrown).
+    /// </summary>
+    public void Teleport(Transform3D to)
+    {
+        GlobalTransform = to;
+        View.ReseatSectionBodies();
+    }
+
     /// <summary>The machine's own physics bodies (itself and its moving parts' sections), for rays that shouldn't meet it.</summary>
     public Godot.Collections.Array<Rid> OwnRids()
     {

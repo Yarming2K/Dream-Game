@@ -176,6 +176,13 @@ public partial class VehicleBody : RigidBody3D, IGridHost
     /// <summary>How often the gunners think and aim, by distance from the camera: every step close up, less often far away.</summary>
     private int _thinkEvery = 1;
     private int _tick;
+
+    /// <summary>Spreads crews' thinking over the steps, so they don't all think on the same one.</summary>
+    private readonly int _thinkPhase = _thinkPhases++ % 12;
+    private static int _thinkPhases;
+
+    /// <summary>For comparing in benchmarks (--ai-every-step): crews near the camera think every step, as before.</summary>
+    public static bool AiEveryStep;
     private float _thinkDt;
 
     public static VehicleBody Create(Blueprint bp, Transform3D where, bool player, VehicleAnalysis analysis = null)
@@ -496,7 +503,7 @@ public partial class VehicleBody : RigidBody3D, IGridHost
         // Far from the camera the crew thinks and turns its guns less often (in bigger steps), which nobody
         // can see from there; up close it's every step.
         _thinkDt += dt;
-        if (_tick % _thinkEvery == 0 || PlayerSeat != null)
+        if ((_tick + _thinkPhase) % _thinkEvery == 0 || PlayerSeat != null)
         {
             float tdt = _thinkDt;
             _thinkDt = 0;
@@ -505,7 +512,10 @@ public partial class VehicleBody : RigidBody3D, IGridHost
             AiMissiles(tdt);
             Aim(tdt);
             float d = GlobalPosition.DistanceTo(WorldQuery.Viewer);
-            _thinkEvery = d < 500f ? 1 : d < 1500f ? 2 : 4;
+            // Picking targets and aiming 60 times a second (and up to 180 when the game falls behind and runs three
+            // steps a frame) is far more than anyone can see: close up a crew thinks 30 times a second, then 20, then
+            // 15 and 10 further out, in bigger steps so turrets turn just as fast. The machine you're in thinks every step.
+            _thinkEvery = AiEveryStep ? (d < 500f ? 1 : d < 1500f ? 2 : 4) : d < 150f ? 2 : d < 500f ? 3 : d < 1500f ? 4 : 6;
         }
 
         if (PlayerInput.Fire) FirePlayerGuns();
@@ -996,7 +1006,7 @@ public partial class VehicleBody : RigidBody3D, IGridHost
         f.Y = 0;
         float yaw = f.LengthSquared() > 0.001f ? Mathf.Atan2(-f.X, -f.Z) : 0;
         Unpark();
-        GlobalTransform = new Transform3D(new Basis(Vector3.Up, yaw), GlobalPosition + Vector3.Up * 2.5f);
+        Teleport(new Transform3D(new Basis(Vector3.Up, yaw), GlobalPosition + Vector3.Up * 2.5f));
         LinearVelocity = Vector3.Zero;
         AngularVelocity = Vector3.Zero;
     }

@@ -13,7 +13,16 @@ public partial class FrameClockEnd : Node
         ProcessMode = ProcessModeEnum.Always;
     }
 
-    public override void _PhysicsProcess(double delta) => FrameClock.StepEnded(Stopwatch.GetTimestamp());
+    // (Cached: a new Callable every step would be garbage.)
+    private static readonly Callable QueuedDone = Callable.From(FrameClock.QueuedDone);
+
+    public override void _PhysicsProcess(double delta)
+    {
+        FrameClock.StepEnded(Stopwatch.GetTimestamp());
+        // Deferred calls run in the order they were queued, straight after the step's nodes: this one goes last, so
+        // when it runs, the work the step queued (rebuilt looks and colliders after hits) is done.
+        QueuedDone.CallDeferred();
+    }
 
     public override void _Process(double delta) => FrameClock.FrameCodeEnded(Stopwatch.GetTimestamp());
 }

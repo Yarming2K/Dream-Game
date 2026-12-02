@@ -87,6 +87,17 @@ public sealed partial class GridView
     /// <summary>A section's moving-part body, or null.</summary>
     public AnimatableBody3D SectionBody(int section) => _sectionBodies[section];
 
+    /// <summary>Takes each moving-part body out of the physics world and puts it back where its section is now (after a teleport).</summary>
+    public void ReseatSectionBodies()
+    {
+        foreach (AnimatableBody3D sb in _sectionBodies)
+        {
+            if (sb == null || !GodotObject.IsInstanceValid(sb) || sb.GetParent() is not { } parent) continue;
+            parent.RemoveChild(sb);
+            parent.AddChild(sb);
+        }
+    }
+
     /// <summary>The moving-part bodies' ids, for rays that should pass through the machine's own parts.</summary>
     public IEnumerable<Rid> SectionBodyRids => _sectionBodies.Where(b => b != null).Select(b => b.GetRid());
 
@@ -163,6 +174,14 @@ public sealed partial class GridView
             parent.AddChild(node);
             node.Transform = Conv.SectionLocal(s);
             _sections[s.Id] = node;
+            if (s.Parent < 0 && VisualsPerFrame && body is RigidBody3D)
+            {
+                _visualsPerFrame = true;
+                node.TopLevel = true;
+                node.Transform = body.Transform;
+                VisualRoots.Add(this);
+            }
+
             if (s.Kind == SectionKind.Mover)
             {
                 // Not synced to physics: synced, Godot only follows the body's own moves, and it would be left behind
@@ -282,6 +301,74 @@ public sealed partial class GridView
         if (chunk.VisualDirty) _dirty.Add(chunk);
     }
 
+    // ---------- Collider changes, a few at a time ----------
+    // Every change to a body's collision shapes makes the physics engine rebuild that body's whole shape on its next
+    // step, and in a battle blocks are shot away all the time. So once a machine is made, its collider changes are
+    // gathered and made together at most twice a second. Shells don't use colliders (they test blocks), so the only
+    // difference is that for up to half a second something can bump into a block that's just gone.
+
+    /// <summary>For comparing in benchmarks (--colliders-now): every collider change is made at once, as before.</summary>
+    public static bool CollidersNow;
+
+    /// <summary>Collider changes made since last read (each rebuilds a body's shape in the physics engine).</summary>
+    public static int ColliderUpdates;
+
+    private const ulong ColliderDelayMs = 500;
+    private static readonly HashSet<GridView> ColliderWork = new();
+    private readonly List<CollisionShape3D> _goneColliders = new();
+    private ulong _collidersDue;
+
+    private void LaterColliders()
+    {
+        if (ColliderWork.Add(this)) _collidersDue = Time.GetTicksMsec() + ColliderDelayMs;
+    }
+
+    /// <summary>Makes every machine's gathered collider changes that are due (each frame).</summary>
+    public static void PumpColliders()
+    {
+        if (ColliderWork.Count == 0) return;
+        ulong now = Time.GetTicksMsec();
+        List<GridView> due = null;
+        foreach (GridView v in ColliderWork)
+            if (now >= v._collidersDue)
+                (due ??= new List<GridView>()).Add(v);
+        if (due == null) return;
+        foreach (GridView v in due) v.FlushColliders();
+    }
+
+    /// <summary>Makes this machine's gathered collider changes now (also before pieces break off it: they mustn't overlap).</summary>
+    public void FlushColliders()
+    {
+        ColliderWork.Remove(this);
+        if (_goneColliders.Count == 0 && _colDirty.Count == 0) return;
+        ColliderUpdates++;
+        foreach (CollisionShape3D shape in _goneColliders)
+        {
+            if (!GodotObject.IsInstanceValid(shape)) continue;
+            shape.GetParent()?.RemoveChild(shape);
+            shape.QueueFree();
+        }
+
+        _goneColliders.Clear();
+        if (!GodotObject.IsInstanceValid(Body)) return;
+        foreach (ColliderGroup g in _colDirty) RebuildColliders(g);
+        _colDirty.Clear();
+    }
+
+    /// <summary>How many collision shapes the machine has (for the benchmarks).</summary>
+    public int ColliderCount
+    {
+        get
+        {
+            int n = 0;
+            foreach (ColliderGroup g in _colGroups.Values) n += g.Colliders.Count;
+            foreach (BlockNodes b in _nodes.Values)
+                if (b.Collider != null)
+                    n++;
+            return n;
+        }
+    }
+
     public void RemoveBlock(BlockInstance b)
     {
         if (_nodes.Remove(b, out BlockNodes n))
@@ -289,8 +376,16 @@ public sealed partial class GridView
             if (n.Visual != null && GodotObject.IsInstanceValid(n.Visual)) n.Visual.QueueFree();
             if (n.Collider != null && GodotObject.IsInstanceValid(n.Collider))
             {
-                n.Collider.GetParent()?.RemoveChild(n.Collider);
-                n.Collider.QueueFree();
+                if (_building || CollidersNow)
+                {
+                    n.Collider.GetParent()?.RemoveChild(n.Collider);
+                    n.Collider.QueueFree();
+                }
+                else
+                {
+                    _goneColliders.Add(n.Collider);
+                    LaterColliders();
+                }
             }
         }
 
@@ -406,8 +501,17 @@ public sealed partial class GridView
         }
 
         _dirty.Clear();
-        foreach (ColliderGroup g in _colDirty) RebuildColliders(g);
-        _colDirty.Clear();
+        if (_colDirty.Count == 0) return;
+        if (_building || CollidersNow)
+        {
+            foreach (ColliderGroup g in _colDirty) RebuildColliders(g);
+            _colDirty.Clear();
+            ColliderUpdates++;
+        }
+        else
+        {
+            LaterColliders();
+        }
     }
 
     /// <param name="share">Use and fill the meshes shared by machines of the same design (while it's being made).</param>
@@ -680,7 +784,40 @@ public sealed partial class GridView
     public Node3D VisualOf(BlockInstance b) => _nodes.TryGetValue(b, out BlockNodes n) ? n.Visual : null;
 
     /// <summary>Where a section is in the world right now.</summary>
-    public Transform3D SectionGlobal(int id) => _sections[id].GlobalTransform;
+    public Transform3D SectionGlobal(int id) => _visualsPerFrame ? SectionWorldFast(id) : _sections[id].GlobalTransform;
+
+    /// <summary>
+    /// Being tried (benchmarks, --visuals-per-frame): a machine's look (every section node and what's under it) is
+    /// moved once a frame instead of with every physics step. Every time the physics engine moves a body, Godot passes
+    /// the move on to every node under it, and a tank has hundreds of visual pieces; below 60 FPS that happens up to
+    /// three times a frame for every machine. With this, the hull's node stands apart from the body (top level) and is
+    /// put where the body is each frame; where sections are is worked out from the body instead (SectionWorldFast).
+    /// </summary>
+    public static bool VisualsPerFrame;
+
+    private readonly bool _visualsPerFrame;
+    private static readonly HashSet<GridView> VisualRoots = new();
+
+    /// <summary>Puts each machine's look where its body is (each frame, when looks are moved once a frame).</summary>
+    public static void SyncVisualRoots()
+    {
+        if (VisualRoots.Count == 0) return;
+        List<GridView> gone = null;
+        foreach (GridView v in VisualRoots)
+        {
+            if (!GodotObject.IsInstanceValid(v.Body) || !GodotObject.IsInstanceValid(v._sections[0]))
+            {
+                (gone ??= new List<GridView>()).Add(v);
+                continue;
+            }
+
+            if (v.Body.IsInsideTree()) v._sections[0].GlobalTransform = v.Body.GlobalTransform;
+        }
+
+        if (gone != null)
+            foreach (GridView v in gone)
+                VisualRoots.Remove(v);
+    }
 
     /// <summary>A section's placement relative to the body, combining every turn above it.</summary>
     public Transform3D SectionToBody(int id)

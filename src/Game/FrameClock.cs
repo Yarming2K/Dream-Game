@@ -7,9 +7,11 @@ namespace DreamGame.Game;
 /// Where each frame's time goes, measured exactly (for the F3 readout, the hitch catcher and the benchmarks). Two
 /// nodes bracket the game's code: this one runs before every other node, <see cref="FrameClockEnd"/> after. That
 /// gives, for each frame: how many physics steps ran (below 60 FPS, more than one: up to three); the game's own
-/// physics code (every node's _PhysicsProcess); the physics engine's time between those (Jolt's step, and handing
-/// the bodies' new places back); the game's per-frame code (_Process); and, from the renderer's own timers, drawing
-/// on the processor and on the graphics card.
+/// physics code (every node's _PhysicsProcess); the work it queued during the step, done straight after it
+/// (rebuilding looks and colliders after hits, and other deferred calls); the physics engine's time (Jolt's step,
+/// handing the bodies' new places back, and passing those on to every node they carry); the game's per-frame code
+/// (_Process); and, from the renderer's own timers, drawing on the processor and on the graphics card. "Other" is
+/// what's left of the frame (Godot's own upkeep, input, and waiting).
 /// </summary>
 public partial class FrameClock : Node
 {
@@ -17,8 +19,14 @@ public partial class FrameClock : Node
     public struct Frame
     {
         public int Steps;
-        public double PhysicsCode, Engine, FrameCode, DrawCpu, DrawGpu, Total;
+        public double PhysicsCode, Queued, Engine, FrameCode, DrawCpu, DrawGpu, Total;
+
+        /// <summary>What the parts above don't account for (the graphics card works alongside, so it isn't counted).</summary>
+        public double Other => System.Math.Max(0, Total - PhysicsCode - Queued - Engine - FrameCode - DrawCpu);
     }
+
+    /// <summary>Raised at the start of each frame, once <see cref="Last"/> holds the frame that just ended (the hitch catcher listens).</summary>
+    public static event System.Action Finished;
 
     /// <summary>The last finished frame.</summary>
     public static Frame Last;
@@ -70,6 +78,7 @@ public partial class FrameClock : Node
         Last = _now;
         _sum.Steps += _now.Steps;
         _sum.PhysicsCode += _now.PhysicsCode;
+        _sum.Queued += _now.Queued;
         _sum.Engine += _now.Engine;
         _sum.FrameCode += _now.FrameCode;
         _sum.DrawCpu += _now.DrawCpu;
@@ -78,6 +87,7 @@ public partial class FrameClock : Node
         _sumFrames++;
         _now = default;
         FrameStart = t;
+        Finished?.Invoke();
     }
 
     /// <summary>The physics engine's time runs from the end of one step's code to whatever runs next.</summary>
@@ -92,6 +102,18 @@ public partial class FrameClock : Node
     {
         _now.PhysicsCode += Ms(t - StepStart);
         _now.Steps++;
+        _queuedFrom = t;
+        EngineFrom = 0;
+    }
+
+    private static long _queuedFrom;
+
+    /// <summary>Called deferred from the step's last node: the queued work before it is done; the engine's time starts.</summary>
+    internal static void QueuedDone()
+    {
+        long t = Stopwatch.GetTimestamp();
+        if (_queuedFrom != 0) _now.Queued += Ms(t - _queuedFrom);
+        _queuedFrom = 0;
         EngineFrom = t;
     }
 
@@ -105,6 +127,7 @@ public partial class FrameClock : Node
         if (frames > 0)
         {
             avg.PhysicsCode /= frames;
+            avg.Queued /= frames;
             avg.Engine /= frames;
             avg.FrameCode /= frames;
             avg.DrawCpu /= frames;
@@ -119,6 +142,7 @@ public partial class FrameClock : Node
 
     /// <summary>A frame's numbers as a line of text.</summary>
     public static string Describe(Frame f, double steps) =>
-        $"{steps:0.#} physics step{(steps is > 0.95 and < 1.05 ? "" : "s")}: engine {f.Engine:0.0} ms, game physics code {f.PhysicsCode:0.0} · " +
-        $"game frame code {f.FrameCode:0.0} · drawing {f.DrawCpu:0.0} ms on the processor, {f.DrawGpu:0.0} on the graphics card";
+        $"{steps:0.#} physics step{(steps is > 0.95 and < 1.05 ? "" : "s")}: engine {f.Engine:0.0} ms, game physics code {f.PhysicsCode:0.0}, " +
+        $"queued work {f.Queued:0.0} · game frame code {f.FrameCode:0.0} · drawing {f.DrawCpu:0.0} ms on the processor, " +
+        $"{f.DrawGpu:0.0} on the graphics card · other {f.Other:0.0}";
 }

@@ -1025,6 +1025,7 @@ public partial class TestRange : Node3D
     {
         float dt = (float)delta;
         KeepKeys();
+        GridView.SyncVisualRoots();
         if (Bench.Active) BenchTick(dt);
         PlanProcess(dt);
         if (Mounted)
@@ -1104,6 +1105,7 @@ public partial class TestRange : Node3D
         // Big machines spawned mid-game finish building their detailed look, a few milliseconds a frame.
         long built = Perf.Now;
         GridView.Pump(4.0);
+        GridView.PumpColliders();
         Perf.Add(Perf.Visuals, built);
     }
 

@@ -1,25 +1,31 @@
 # Speed run on the owner's PC (instructions for Claude)
 
 You're Claude on the owner's Windows PC, in the Dream Game project folder. The owner made **speed** the top
-priority: big battles run at about 12 FPS (100 machines) and 4 to 5 FPS (200) on this PC, and the goal is a steady
-60. The cloud Claude doing the work can't run the game, so your job is to **measure and report**, exactly as
-`docs/LOCAL_TEST_RUN.md` describes for the general check (read its ground rules: report, don't fix; don't commit;
-the Godot console exe path and the .NET notes there apply here too).
-
-The game now has a **frame clock**: every benchmark summary says how many physics steps an average frame ran, the
-physics engine's time, the game's physics code, the game's per-frame code, drawing (processor and graphics card)
-and garbage collection, then the time in each of the game's own systems.
+priority: big battles ran at about 11 FPS (100 machines) and under 5 FPS (200) on this PC, and the goal is a steady
+60. The cloud Claude doing the work can't run the game, so your job is to **measure and report**. The ground rules,
+the Godot console exe and the .NET notes in `docs/LOCAL_TEST_RUN.md` apply here too (report, don't fix; don't
+commit; don't touch anything outside the project's `check` folder). **This is a different run from
+`LOCAL_TEST_RUN.md`: don't do the general check, do this one.**
 
 ## 1. The speed check
 
-From the project folder:
+From the project folder (or from a `.bat` file you start from Explorer, as before):
 
 ```
 powershell -ExecutionPolicy Bypass -File tools\pc_check.ps1 -Perf
 ```
 
-(add `-Godot "<path>"` as before). It runs idle, the battleship deck and both battle drills, about 15 minutes; the
-drills run slower than real time, and the script waits for them.
+(add `-Godot "<path>"`). It runs idle, the battleship deck, both battle drills, and then the big drill five more
+times, shorter (40 s), for comparisons: as it is now (`bigdrill-short`), and with each of four switches:
+
+| Run | Switch | What it shows |
+|---|---|---|
+| bigdrill-old-ai | `--ai-every-step` | Crews near the camera thinking every physics step again (the old way): what the new thinking schedule saved |
+| bigdrill-old-colliders | `--colliders-now` | Collision shapes changed the moment a block is shot away (the old way): what gathering them saved |
+| bigdrill-visuals-per-frame | `--visuals-per-frame` | Being tried: machines' looks moved once a frame instead of every physics step |
+| bigdrill-30hz | `--physics-hz=30` | Being tried: 30 physics steps a second instead of 60 |
+
+All of it takes about 35 to 45 minutes (the big drill runs slower than real time; the script waits).
 
 ## 2. A trace of the big drill (try it; skip it if it won't work)
 
@@ -31,7 +37,7 @@ dotnet tool install --global dotnet-trace
 start "" "<path to the Godot console exe>" --path . --maximized -- --bench=bigdrill --seconds=120 --out=check\trace
 ```
 
-Wait about **60 seconds** (the armies deploy; the game is slow), then:
+Wait about **60 seconds**, then:
 
 ```
 dotnet-trace ps
@@ -40,18 +46,19 @@ dotnet-trace report check\trace\bigdrill.nettrace topN -n 60
 dotnet-trace report check\trace\bigdrill.nettrace topN -n 60 --inclusive
 ```
 
-(`dotnet-trace ps` lists the .NET processes: use the Godot one's name, or `-p <its id>` instead of `--name`.) Save
-both reports' output to `check\trace\top_exclusive.txt` and `check\trace\top_inclusive.txt`. If the drill finishes
-before the trace does, start it again with a longer `--seconds`.
+(`dotnet-trace ps` lists .NET processes: use the Godot one's name, or `-p <its id>`.) Save both reports to
+`check\trace\top_exclusive.txt` and `check\trace\top_inclusive.txt`.
 
 ## 3. The report
 
-Write `check\SPEED_RESULTS_FOR_CLOUD_CLAUDE.md` with, for each of the four runs, **the whole summary block from
-`check\report.md` copied verbatim** (FPS, "Average frame", "Average per frame in the game's systems", the slowest
-second, the game's clock against real time, the averages line, errors), then the first 15 HITCH lines from each
-drill's log, then the two trace reports verbatim (or why the trace didn't work). Add a line on how the battleships
-looked in the big drill's screenshots (they now build their detailed look over a few seconds after appearing, so a
-battleship close to the camera may look plain for a moment). No interpretation needed beyond that; the cloud Claude
-will read the numbers.
+Write `check\SPEED_RESULTS_FOR_CLOUD_CLAUDE.md` with:
 
-Tell the owner it's done and that they should paste the file into the cloud Claude's chat.
+1. For **every** run, its whole summary block from `check\report.md`, verbatim: the FPS line, "Average frame",
+   "Average per frame in the game's systems", "Counts (average)", the slowest second, the game's clock against real
+   time, the averages line and any errors.
+2. The first 15 HITCH lines from the `bigdrill` log.
+3. The two trace reports verbatim (or why the trace didn't work).
+4. A line on whether the battleships in the big drill's screenshots look right, if any are in view.
+
+No interpretation needed beyond a short table of FPS per run; the cloud Claude will read the numbers. Then tell the
+owner it's done and to paste the file into the cloud Claude's chat.

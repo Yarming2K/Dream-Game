@@ -32,6 +32,10 @@ public static class Bench
     public static string DesignName;
     public static string Time, Weather;
 
+    /// <summary>The comparison switches given (see Parse), for the summary; and a physics rate to try instead of 60.</summary>
+    public static string Variant = "";
+    public static int PhysicsHz;
+
     public static bool Active => Scene != null;
 
     public static readonly string[] Scenes = { "idle", "deck", "jet", "drill", "bigdrill", "look", "village", "movers" };
@@ -65,6 +69,23 @@ public static class Bench
                 case "weather":
                     Weather = value;
                     break;
+                // Switches for comparing speed-ups (each puts back the old way, or tries a new one):
+                case "ai-every-step":
+                    VehicleBody.AiEveryStep = true;
+                    Variant += " ai-every-step";
+                    break;
+                case "colliders-now":
+                    GridView.CollidersNow = true;
+                    Variant += " colliders-now";
+                    break;
+                case "visuals-per-frame":
+                    GridView.VisualsPerFrame = true;
+                    Variant += " visuals-per-frame";
+                    break;
+                case "physics-hz" when int.TryParse(value, out int hz) && hz is >= 20 and <= 120:
+                    PhysicsHz = hz;
+                    Variant += $" physics-hz={hz}";
+                    break;
             }
         }
     }
@@ -80,7 +101,8 @@ public static class Bench
     public static string Folder()
     {
         string dir = string.IsNullOrEmpty(Out) ? ProjectSettings.GlobalizePath("user://bench") : Out;
-        dir = System.IO.Path.Combine(dir, $"{Scene}{(DesignName != null ? "-" + DesignName : "")}-{DateTime.Now:yyyyMMdd-HHmmss}");
+        string variant = Variant.Trim().Replace(' ', '+').Replace('=', '-');
+        dir = System.IO.Path.Combine(dir, $"{Scene}{(DesignName != null ? "-" + DesignName : "")}{(variant != "" ? "-" + variant : "")}-{DateTime.Now:yyyyMMdd-HHmmss}");
         System.IO.Directory.CreateDirectory(dir);
         return dir;
     }

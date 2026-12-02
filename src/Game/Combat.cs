@@ -597,6 +597,8 @@ public partial class Combat : Node3D
                     host.View.RemoveBlock(b);
                 }
 
+                // (Its colliders go from the machine now, not in a moment as usual: the piece would start inside them.)
+                host.View.FlushColliders();
                 if (model.Blocks.Count > 0) parent.AddChild(DebrisBody.Create(model, xf, vel, spin));
             }
         }

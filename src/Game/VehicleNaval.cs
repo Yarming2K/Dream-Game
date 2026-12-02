@@ -504,7 +504,7 @@ public partial class VehicleBody
         float yaw = f.LengthSquared() > 0.001f ? Mathf.Atan2(-f.X, -f.Z) : 0;
         Vector3 p = GlobalPosition;
         p.Y = Mathf.Max(p.Y, Ocean.Level - Analysis.Water.WaterlineY);
-        GlobalTransform = new Transform3D(new Basis(Vector3.Up, yaw), p);
+        Teleport(new Transform3D(new Basis(Vector3.Up, yaw), p));
         LinearVelocity = Vector3.Zero;
         AngularVelocity = Vector3.Zero;
     }

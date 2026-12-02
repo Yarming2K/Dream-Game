@@ -1054,7 +1054,7 @@ void fragment() {
         f.Y = 0;
         float yaw = f.LengthSquared() > 0.001f ? Mathf.Atan2(-f.X, -f.Z) : 0;
         var basis = new Basis(Vector3.Up, yaw);
-        GlobalTransform = new Transform3D(basis, GlobalPosition + Vector3.Up * 2f);
+        Teleport(new Transform3D(basis, GlobalPosition + Vector3.Up * 2f));
         AngularVelocity = Vector3.Zero;
         LinearVelocity = FlightMode == MobilityMode.Plane
             ? -basis.Z * Mathf.Max(LinearVelocity.Length(), Analysis.Air.StallSpeedMs * 1.4f)

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using DreamGame.Core;
 using Godot;
@@ -155,6 +156,9 @@ public sealed partial class GridView
     private void BuildAllFar()
     {
         if (!_lod) return;
+        // Each section's own blocks, sorted out once: a battleship has 125 sections (its turrets and guns), and each
+        // looking through all of the ship's blocks, six times over (a pass per face direction), took most of a second.
+        Dictionary<int, List<BlockInstance>> bySection = null;
         foreach (Section s in Model.Sections)
         {
             if (_chunked[s.Id]) continue;
@@ -162,7 +166,8 @@ public sealed partial class GridView
             if (_shared != null && _shared.Far.TryGetValue(s.Id, out ArrayMesh cached)) mesh = cached;
             else
             {
-                mesh = BuildFarMesh(s.Id, Model.Instances);
+                bySection ??= BlocksBySection();
+                mesh = BuildFarMesh(s.Id, bySection.TryGetValue(s.Id, out List<BlockInstance> own) ? own : new List<BlockInstance>());
                 if (_shared != null) _shared.Far[s.Id] = mesh;
             }
 
@@ -260,7 +265,7 @@ public sealed partial class GridView
                         foreach (Chunk c in _chunks.Values)
                             if (c.Section == i) SetChunkFar(c, BuildFarMesh(i, c.Blocks));
                     }
-                    else SetFar(i, BuildFarMesh(i, Model.Instances));
+                    else SetFar(i, BuildFarMesh(i, Model.Instances.Where(b => b.Section == i).ToList()));
                 }
 
             _farBuiltMs = Time.GetTicksMsec();
@@ -296,6 +301,19 @@ public sealed partial class GridView
     /// The far model of one section, or of the given blocks of it (one chunk): plating as merged flat
     /// panels, everything else in simple shapes.
     /// </summary>
+    /// <summary>The machine's blocks, by the section each is in.</summary>
+    private Dictionary<int, List<BlockInstance>> BlocksBySection()
+    {
+        var by = new Dictionary<int, List<BlockInstance>>();
+        foreach (BlockInstance b in Model.Instances)
+        {
+            if (!by.TryGetValue(b.Section, out List<BlockInstance> list)) by[b.Section] = list = new List<BlockInstance>();
+            list.Add(b);
+        }
+
+        return by;
+    }
+
     private ArrayMesh BuildFarMesh(int sectionId, IEnumerable<BlockInstance> blocks)
     {
         long started = Perf.Now;
