@@ -354,10 +354,10 @@ public partial class Combat
             float d = to.Length();
             float k = Mathf.Clamp(1f - d / reach, 0f, 1f);
             if (k <= 0) continue;
-            if (h is VehicleBody vb) vb.Unpark();
             // Thrown up a little as well as away, as a blast off the ground would.
             Vector3 away = (d > 0.1f ? to / d : Vector3.Up) + Vector3.Up * 0.35f;
             float shove = Mathf.Min(damage * 4f * k * k, rb.Mass * 6f * k);
+            if (h is VehicleBody vb) vb.Shoved(shove);
             rb.ApplyImpulse(away.Normalized() * shove, center - rb.GlobalPosition);
         }
     }

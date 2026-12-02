@@ -82,6 +82,10 @@ public static class Bench
                     GridView.VisualsPerFrame = false;
                     Variant += " visuals-every-step";
                     break;
+                case "old-parking":
+                    VehicleBody.OldParking = true;
+                    Variant += " old-parking";
+                    break;
                 case "physics-hz" when int.TryParse(value, out int hz) && hz is >= 20 and <= 120:
                     PhysicsHz = hz;
                     Variant += $" physics-hz={hz}";

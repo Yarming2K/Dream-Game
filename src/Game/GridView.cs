@@ -861,8 +861,13 @@ public sealed partial class GridView
     /// <summary>Puts this machine's look where its body is now (before marking a hit on it, so the mark lands where the hit was).</summary>
     public void SyncVisualRoot()
     {
-        if (_visualsPerFrame && GodotObject.IsInstanceValid(Body) && Body.IsInsideTree()) _sections[0].GlobalTransform = Body.GlobalTransform;
+        if (!_visualsPerFrame || !GodotObject.IsInstanceValid(Body) || !Body.IsInsideTree()) return;
+        _syncedXf = Body.GlobalTransform;
+        _sections[0].GlobalTransform = _syncedXf;
     }
+
+    /// <summary>Where the look was last put: a machine that hasn't moved since (parked, or at rest) isn't moved again.</summary>
+    private Transform3D _syncedXf = new(Basis.Identity, new Vector3(float.NaN, 0, 0));
 
     /// <summary>Puts each machine's look where its body is (each frame, when looks are moved once a frame).</summary>
     public static void SyncVisualRoots()
@@ -877,7 +882,12 @@ public sealed partial class GridView
                 continue;
             }
 
-            if (v.Body.IsInsideTree()) v._sections[0].GlobalTransform = v.Body.GlobalTransform;
+            if (!v.Body.IsInsideTree()) continue;
+            // (Moving the look passes the move on to every visual piece under it: not worth it when nothing moved.)
+            Transform3D xf = v.Body.GlobalTransform;
+            if (xf == v._syncedXf) continue;
+            v._syncedXf = xf;
+            v._sections[0].GlobalTransform = xf;
         }
 
         if (gone != null)

@@ -1042,13 +1042,25 @@ void fragment() {
             s.Flap.Rotation = new Vector3(Mathf.Lerp(now, s.Deflection, Mathf.Min(1f, dt * 10f)), 0, 0);
         }
 
-        foreach (BlockInstance b in Model.Instances)
+        // The bombs hanging on the racks, shown while there's one to drop (only when it's near enough to see them).
+        // Looking through every block of the aircraft for its racks, and each bomb's node up by name, every step was
+        // a good part of the aircraft's cost in the battle drill.
+        if (!UpClose || Analysis.BombRacks.Count == 0) return;
+        if (_payloads == null || _payloadsAt != Model.Blocks.Count)
         {
-            if (b.Def.Kind != BlockKind.BombRack) continue;
-            Node3D payload = View.VisualOf(b)?.GetNodeOrNull<Node3D>("Payload");
-            if (payload != null) payload.Visible = b.AmmoUnits >= 1f;
+            _payloadsAt = Model.Blocks.Count;
+            _payloads = new List<(BlockInstance, Node3D)>();
+            foreach (Int3 c in Analysis.BombRacks)
+                if (Model.Blocks.TryGetValue(c, out BlockInstance rack) && View.VisualOf(rack)?.GetNodeOrNull<Node3D>("Payload") is { } node)
+                    _payloads.Add((rack, node));
         }
+
+        foreach ((BlockInstance rack, Node3D payload) in _payloads)
+            if (IsInstanceValid(payload)) payload.Visible = rack.Alive && rack.AmmoUnits >= 1f;
     }
+
+    private List<(BlockInstance, Node3D)> _payloads;
+    private int _payloadsAt;
 
     /// <summary>Puts an aircraft level in the air, keeping its heading (and enough speed to fly, for planes).</summary>
     private void RecoverInAir()

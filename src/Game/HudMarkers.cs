@@ -153,6 +153,9 @@ public partial class HudMarkers : Control
             bool behind = cam.IsPositionBehind(p);
             m.At = behind ? Vector2.Zero : cam.UnprojectPosition(p);
             m.OnScreen = !behind && screen.HasPoint(m.At);
+            // A box only for what you can actually see from where you're looking: not behind a hill or in smoke (the
+            // owner's call). Checked four times a second for each contact.
+            if (m.OnScreen && !InSight(id, eye, p, learn)) continue;
             m.R = Mathf.Clamp(o.Radius * focal / Mathf.Max(dist, 1f), 12f * _s, 70f * _s);
             if (!m.OnScreen)
             {
@@ -172,6 +175,22 @@ public partial class HudMarkers : Control
         // Nearest first, so the closest get their labels when it's crowded.
         _marks.Sort((a, b) => a.Dist.CompareTo(b.Dist));
         QueueRedraw();
+    }
+
+    private readonly Dictionary<ulong, bool> _sight = new();
+
+    /// <summary>
+    /// Whether a contact can be seen from the camera: no hill (the island's height grid) or smoke screen in the way,
+    /// to a point a little above its middle (so a hull just showing over a crest counts). Kept between checks.
+    /// </summary>
+    private bool InSight(ulong id, Vector3 eye, Vector3 at, bool check)
+    {
+        if (!check && _sight.TryGetValue(id, out bool known)) return known;
+        if (check && _sight.Count > 600) _sight.Clear();
+        Vector3 to = at + Vector3.Up * 1.5f;
+        bool clear = !WorldQuery.ThroughSmoke(eye, to) && !WorldQuery.GroundRay(null, eye, to, out _, out _);
+        _sight[id] = clear;
+        return clear;
     }
 
     /// <summary>What you know about it, line by line.</summary>

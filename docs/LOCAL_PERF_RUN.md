@@ -21,6 +21,7 @@ runs:
 | Run | Switch | What it shows |
 |---|---|---|
 | bigdrill-short | (none) | The big drill as it is now, at the same length as the comparisons |
+| bigdrill-old-parking | `--old-parking` | Stopped AI tanks freezing only beyond 120 m of the camera and woken by any blast (the old way): what the new parking rules save |
 | bigdrill-visuals-every-step | `--visuals-every-step` | Machines' looks moved with every physics step again (the old way): what moving them once a frame saves |
 | bigdrill-30hz | `--physics-hz=30` | Being tried: 30 physics steps a second instead of 60 |
 | drill-30hz | `--physics-hz=30` | The same with 100 machines |

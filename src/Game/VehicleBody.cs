@@ -554,21 +554,31 @@ public partial class VehicleBody : RigidBody3D, IGridHost
         Perf.Add(Perf.Upkeep, t4);
     }
 
-    /// <summary>Freezes an AI ground vehicle that has sat still with its brakes on for a while, and thaws it when it should move.</summary>
+    /// <summary>For comparing in benchmarks (--old-parking): parking only beyond 120 m of the camera, as before.</summary>
+    public static bool OldParking;
+
+    /// <summary>
+    /// Freezes an AI ground vehicle that has sat still with its brakes on for a while, and thaws it when it should move.
+    /// A frozen vehicle costs the physics engine nothing (and its wheels aren't tested) but still aims and fires. In the
+    /// battle drill almost none froze: your side's tanks were all within 120 m of the camera, and any blast nearby woke
+    /// them. Now it's 45 m (thawed within 35, so you can still shove one with your own vehicle), and only a blast that
+    /// would really move it wakes it (see Combat).
+    /// </summary>
     private void UpdatePark(float dt, bool playerDrives)
     {
         if (Analysis.IsBuilding) return;
         bool wantsToMove = playerDrives || Mathf.Abs(Throttle) > 0.01f || Mathf.Abs(Steer) > 0.01f || !Braking;
         bool canPark = !IsNaval && !IsAir && Wheels.Count > 0 && Analysis.Mode == MobilityMode.Ground;
+        float thawM = OldParking ? 100f : 35f, parkM = OldParking ? 120f : 45f;
         if (Parked)
         {
             // Thawed when the camera comes near too, so you can shove it with your own vehicle.
-            if (wantsToMove || !canPark || GlobalPosition.DistanceSquaredTo(WorldQuery.Viewer) < 100f * 100f) Unpark();
+            if (wantsToMove || !canPark || GlobalPosition.DistanceSquaredTo(WorldQuery.Viewer) < thawM * thawM) Unpark();
             return;
         }
 
         if (!canPark || wantsToMove || LinearVelocity.LengthSquared() > 0.01f || AngularVelocity.LengthSquared() > 0.003f ||
-            Wheels.Any(w => !w.Contact) || GlobalPosition.DistanceSquaredTo(WorldQuery.Viewer) < 120f * 120f)
+            Wheels.Any(w => !w.Contact) || GlobalPosition.DistanceSquaredTo(WorldQuery.Viewer) < parkM * parkM)
         {
             _stillTime = 0;
             return;
@@ -579,6 +589,16 @@ public partial class VehicleBody : RigidBody3D, IGridHost
         Parked = true;
         FreezeMode = FreezeModeEnum.Static;
         Freeze = true;
+    }
+
+    /// <summary>
+    /// Wakes a parked vehicle for a blast's shove, if the shove would really move it (faster than half a metre a
+    /// second): a far-off shell bursting doesn't stir a thirty-tonne tank.
+    /// </summary>
+    public void Shoved(float impulse)
+    {
+        if (!Parked) return;
+        if (OldParking || impulse / Mathf.Max(Mass, 1f) > 0.5f) Unpark();
     }
 
     /// <summary>Lets a parked vehicle move again (hit by a blast, damaged, given orders).</summary>

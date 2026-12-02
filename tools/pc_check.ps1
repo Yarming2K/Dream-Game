@@ -60,6 +60,7 @@ if ($Perf) {
     $runs = $runs | Where-Object { $_[0] -in @("idle", "deck", "drill", "bigdrill") }
     # The big drill again with each comparison switch: each puts back an old way (to see what the change saved) or
     # tries a new one (to see what it would save). Shorter runs: the big drill runs at a fraction of real time.
+    $runs += ,@("bigdrill-old-parking", "bigdrill", 40, "--old-parking")
     $runs += ,@("bigdrill-visuals-every-step", "bigdrill", 40, "--visuals-every-step")
     $runs += ,@("bigdrill-30hz", "bigdrill", 40, "--physics-hz=30")
     $runs += ,@("drill-30hz", "drill", 40, "--physics-hz=30")

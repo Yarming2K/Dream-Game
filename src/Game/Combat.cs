@@ -445,9 +445,10 @@ public partial class Combat : Node3D
             foreach (BlockInstance b in destroyed) destroyedAll.Add(new OrderedHit { Block = b, Owner = h });
             if (h.Body is RigidBody3D rb && hurt.Count > 0)
             {
-                if (h is VehicleBody vb) vb.Unpark();
+                float push = Mathf.Min(damage * 6f, rb.Mass * 3f);
+                if (h is VehicleBody vb) vb.Shoved(push);
                 Vector3 away = (rb.GlobalPosition - center).Normalized();
-                rb.ApplyImpulse(away * Mathf.Min(damage * 6f, rb.Mass * 3f), center - rb.GlobalPosition);
+                rb.ApplyImpulse(away * push, center - rb.GlobalPosition);
             }
         }
 
