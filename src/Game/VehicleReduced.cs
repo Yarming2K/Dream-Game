@@ -57,6 +57,19 @@ public partial class VehicleBody
     /// </summary>
     public Vector3 Velocity => Reduced ? _kinVel : LinearVelocity;
 
+    /// <summary>Why a gliding machine is standing still (for the glide check), or null if it's moving.</summary>
+    public string WhyStill()
+    {
+        if (!Reduced || _kinSpeed > 0.3f) return null;
+        if (!CanDrive) return "can't drive";
+        if (Braking || Throttle <= 0.01f) return "its driver stopped";
+        if (_blockedAhead) return "something that isn't a machine in the way";
+        if (_followLimit is float l && l < 0.3f) return _followWho ?? "close behind a machine";
+        return "pulling away";
+    }
+
+    private string _followWho;
+
     /// <summary>How hard the last blast shoved it (the speed it would give it, m/s), for the glide check.</summary>
     public float LastShoveDv { get; set; }
 
@@ -157,6 +170,7 @@ public partial class VehicleBody
                 // Another machine ahead: follow it, keeping a few metres back; anything else in the way: stop.
                 if (MachineInPath(xf.Origin, flat, len, out float gap, out float aheadSpeed))
                     _followLimit = gap < 3f ? 0f : Mathf.Max(0f, aheadSpeed) + (gap - 3f) * 0.5f;
+                _followWho = _aheadWho;
                 _blockedAhead = _kinSpeed > 0.2f && SomethingAhead(xf.Origin, flat, Mathf.Abs(_kinSpeed) + 3f);
             }
         }
@@ -197,6 +211,7 @@ public partial class VehicleBody
     private System.Func<float, float, float> _groundAt;
 
     private static readonly System.Collections.Generic.List<IGridHost> NearHosts = new();
+    private string _aheadWho;
 
     /// <summary>
     /// The nearest other machine in its path within the next stretch: ahead of it, within its track's width, with the
@@ -232,6 +247,8 @@ public partial class VehicleBody
             if (g >= gap) continue;
             gap = g;
             aheadSpeed = h is VehicleBody ov ? ov.Velocity.Dot(fwd) : 0f;
+            _aheadWho = h is not VehicleBody w ? "close behind a building or wreck"
+                : $"close behind a {(w.Reduced ? "gliding" : "full-physics")} machine that's {(w.Velocity.Length() < 0.3f ? "standing" : "moving")}";
         }
 
         return gap < float.MaxValue;
