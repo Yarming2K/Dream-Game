@@ -180,7 +180,7 @@ public partial class TestRange
     {
         _benchNotes.Add($"Distant tanks gliding (reduced tier, beyond {VehicleBody.ReduceBeyondM:0} m, back within {VehicleBody.RestoreWithinM:0} m):");
         _benchNotes.Add($"  {ReducedLog.Entered} times a tank went gliding; back to full physics: {ReducedLog.BackNear} as the camera came near, {ReducedLog.BackShove} shoved by a blast, " +
-                        $"{ReducedLog.BackGround} at water or steep ground, {ReducedLog.BackOther} for other reasons (someone took the wheel, F12 switched off).");
+                        $"{ReducedLog.BackGround} at water or steep ground, {ReducedLog.BackHeld} held up five seconds by something that wouldn't move off, {ReducedLog.BackOther} for other reasons (someone took the wheel, F12 switched off).");
         _benchNotes.Add($"  Glided {ReducedLog.Metres / 1000.0:0.0} km in all. Ride heights {(ReducedLog.Entered > 0 ? $"{ReducedLog.RideMin:0.00} to {ReducedLog.RideMax:0.00} m" : "–")}" +
                         $"{(ReducedLog.Entered > 0 && (ReducedLog.RideMin < 0.2f || ReducedLog.RideMax > 5f) ? " (CHECK: odd)" : "")}. Longest held up by something in the way: {ReducedLog.LongestStuck:0.0} s" +
                         $"{(ReducedLog.LongestStuck > 10f ? " (CHECK: stuck?)" : "")}.");

@@ -28,7 +28,7 @@ public partial class VehicleBody
     /// <summary>What the reduced tier did since the last <see cref="Reset"/>, for the speed runs and the glide check.</summary>
     public static class ReducedLog
     {
-        public static int Entered, BackNear, BackShove, BackGround, BackOther;
+        public static int Entered, BackNear, BackShove, BackGround, BackHeld, BackOther;
         public static double Metres;
         public static float RideMin = float.MaxValue, RideMax, LongestStuck;
 
@@ -38,7 +38,7 @@ public partial class VehicleBody
 
         public static void Reset()
         {
-            Entered = BackNear = BackShove = BackGround = BackOther = 0;
+            Entered = BackNear = BackShove = BackGround = BackHeld = BackOther = 0;
             Metres = 0;
             RideMin = float.MaxValue;
             RideMax = LongestStuck = SettleUpDown = SettleRock = SettleHeight = 0;
@@ -74,7 +74,8 @@ public partial class VehicleBody
     public float LastShoveDv { get; set; }
 
     private Vector3 _kinVel;
-    private float _kinSpeed, _rideHeight, _lookAheadT, _noReduceT, _settleT, _stuckT;
+    private float _kinSpeed, _rideHeight, _lookAheadT, _noReduceT, _settleT, _stuckT, _heldT;
+    private bool _heldByStill;
     private bool _blockedAhead;
     private float? _followLimit;
     private PhysicsRayQueryParameters3D _aheadQuery;
@@ -90,6 +91,7 @@ public partial class VehicleBody
     private bool ReducedTick(float dt, bool playerDrives)
     {
         if (_noReduceT > 0) _noReduceT -= dt;
+        if (!Reduced) _heldT = 0;
         if (_settleT > 0) WatchSettling(dt);
         if (!ReducedTier && !Reduced) return false;
         float d2 = GlobalPosition.DistanceSquaredTo(WorldQuery.Viewer);
@@ -164,14 +166,19 @@ public partial class VehicleBody
             float len = Mathf.Abs(_kinSpeed) * 1.5f + 6f;
             _followLimit = null;
             _blockedAhead = false;
+            _heldByStill = false;
             if (flat.LengthSquared() > 1e-4f && Throttle > 0.01f)
             {
                 flat = flat.Normalized();
                 // Another machine ahead: follow it, keeping a few metres back; anything else in the way: stop.
-                if (MachineInPath(xf.Origin, flat, len, out float gap, out float aheadSpeed))
+                bool aheadGoing = false;
+                if (MachineInPath(xf.Origin, flat, len, out float gap, out float aheadSpeed, out aheadGoing))
                     _followLimit = gap < 3f ? 0f : Mathf.Max(0f, aheadSpeed) + (gap - 3f) * 0.5f;
                 _followWho = _aheadWho;
                 _blockedAhead = _kinSpeed > 0.2f && SomethingAhead(xf.Origin, flat, Mathf.Abs(_kinSpeed) + 3f);
+                // Held up by something that won't move off (a building, a big wreck, a machine not trying to go), as
+                // opposed to waiting in a queue behind one that is.
+                _heldByStill = _blockedAhead || _followLimit is float fl && fl < 0.3f && !aheadGoing;
             }
         }
 
@@ -195,8 +202,21 @@ public partial class VehicleBody
         _kinVel = (to - xf.Origin) / Mathf.Max(dt, 1e-4f);
         ReducedLog.Metres += (to - xf.Origin).Length();
         // Wanting to go but held up (something in the way): how long, for the glide check.
-        _stuckT = CanDrive && !Braking && Throttle > 0.01f && _kinSpeed < 0.05f ? _stuckT + dt : 0f;
+        bool wants = CanDrive && !Braking && Throttle > 0.01f;
+        _stuckT = wants && _kinSpeed < 0.05f ? _stuckT + dt : 0f;
         ReducedLog.LongestStuck = Mathf.Max(ReducedLog.LongestStuck, _stuckT);
+        // Held up for five seconds by something that won't move off: back to full physics, which deals with it as any
+        // tank would (pushes through, or reports it can't get through). The third glide check had a column waiting
+        // for ever behind bits of a wreck in the lane, which a tank on full physics would have shoved aside.
+        _heldT = wants && _kinSpeed < 0.05f && _heldByStill ? _heldT + dt : 0f;
+        if (_heldT > 5f)
+        {
+            _heldT = 0;
+            _noReduceT = 6f;
+            Restore();
+            ReducedLog.BackHeld++;
+            return;
+        }
         SpeedKmh = _kinSpeed * 3.6f;
         // Standing still (stopped to shoot, mostly): left where it is, costing the physics engine nothing.
         if (_kinSpeed == 0 && (!CanDrive || Mathf.Abs(Steer) < 1e-3f) && Mathf.Abs(to.Y - xf.Origin.Y) < 0.01f)
@@ -219,15 +239,19 @@ public partial class VehicleBody
     /// columns merge: the first glide check had gliding tanks driving into each other there.) Two gliding tanks in each
     /// other's path, meeting side on, would both wait for ever, so the one that came into the world first goes on.
     /// </summary>
-    private bool MachineInPath(Vector3 at, Vector3 fwd, float len, out float gap, out float aheadSpeed)
+    private bool MachineInPath(Vector3 at, Vector3 fwd, float len, out float gap, out float aheadSpeed, out bool aheadGoing)
     {
         gap = float.MaxValue;
         aheadSpeed = 0;
+        aheadGoing = false;
         NearHosts.Clear();
         WorldQuery.HostsNear(at + fwd * len * 0.5f, len * 0.5f + Radius * 2f, NearHosts);
         foreach (IGridHost h in NearHosts)
         {
             if (h == this || h.Body is not Node3D b || !IsInstanceValid(b) || h.Model.Blocks.Count == 0) continue;
+            // Bits of wreckage much smaller than it are driven over and shoved aside, as on full physics (the solid
+            // gliding body pushes them).
+            if (h is DebrisBody && h.Radius < Radius * 0.6f) continue;
             float reach = (Radius + h.Radius) * 0.5f;
             if (!InPath(at, fwd, b.GlobalPosition, len + reach, reach * 0.9f)) continue;
             // (Only one that's itself trying to go: a wreck, or a tank stopped to shoot, is always waited for. The
@@ -247,6 +271,7 @@ public partial class VehicleBody
             if (g >= gap) continue;
             gap = g;
             aheadSpeed = h is VehicleBody ov ? ov.Velocity.Dot(fwd) : 0f;
+            aheadGoing = h is VehicleBody og && og.CanDrive && !og.Braking && og.Throttle > 0.01f;
             _aheadWho = h is not VehicleBody w ? "close behind a building or wreck"
                 : $"close behind a {(w.Reduced ? "gliding" : "full-physics")} machine that's {(w.Velocity.Length() < 0.3f ? "standing" : "moving")}";
         }
