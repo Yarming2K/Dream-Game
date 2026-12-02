@@ -1336,6 +1336,7 @@ public partial class TestRange : Node3D
         }
         else if (e.IsActionPressed("live_fire")) ToggleLiveFire();
         else if (e.IsActionPressed("battle_drill")) ToggleDrill();
+        else if (e.IsActionPressed("reduced_tier")) ToggleReducedTier();
         else if (e.IsActionPressed("time_of_day") && _atmosphere != null)
         {
             _atmosphere.NextTime();
@@ -1350,6 +1351,19 @@ public partial class TestRange : Node3D
         else if (e.IsActionPressed("perf_overlay")) _perf.Toggle();
         else if (e.IsActionPressed("to_builder")) ExitRequested?.Invoke();
         else if (e.IsActionPressed("help")) _help.Visible = !_help.Visible;
+    }
+
+    /// <summary>
+    /// F12: the reduced tier on or off (see VehicleReduced), for seeing in play whether distant tanks gliding instead of
+    /// being simulated looks right. With F3 open, the gliding ones carry an amber diamond.
+    /// </summary>
+    private void ToggleReducedTier()
+    {
+        VehicleBody.ReducedTier = !VehicleBody.ReducedTier;
+        Big(VehicleBody.ReducedTier ? "Distant tanks glide: ON" : "Distant tanks glide: OFF");
+        AddFeed(VehicleBody.ReducedTier
+            ? $"[color={Ui.Hex(Ui.Dim)}]AI tanks more than {VehicleBody.ReduceBeyondM:0} m from the camera now glide along the ground instead of being fully simulated (back to full within {VehicleBody.RestoreWithinM:0} m, or when a blast shoves them). F3 marks the gliding ones with an amber diamond. F12 again to switch it off.[/color]"
+            : $"[color={Ui.Hex(Ui.Dim)}]Every tank is fully simulated again.[/color]", true);
     }
 
     private void LaunchMissile()
@@ -1732,6 +1746,7 @@ public partial class TestRange : Node3D
             "P plans a zone on the ground: drag out a runway, helipad, apron, hangar, vehicle park or berth, pick its surface, Enter builds it (the ground is levelled and the thing appears)\n" +
             "M tactical map (fleet command), from a vehicle with a command console or at the command post by the depot: pick units, right click to attack, escort or move them in formation; J jumps into one; Deploy calls more in\n" +
             "F11 battle drill: two armies (about 100 vehicles; again for about 200, again to clear) fight across the range · F3 performance readout · F4 full-resolution 3D on or off\n" +
+            "F12 distant tanks glide (a speed-up being tried): AI tanks far from the camera glide along the ground instead of being fully simulated; with F3 open the gliding ones carry an amber diamond\n" +
             "F9 time of day (morning, noon, evening, night) · F10 weather (clear, overcast, rain, fog)\n" +
             "[color=#73f27f]PEN[/color] got through · [color=#ff6b61]NO PEN[/color] armor stopped it (angled armor counts as thicker) · " +
             "[color=#ffcc66]RICOCHET[/color] bounced off a steep angle";
@@ -1890,6 +1905,7 @@ public partial class TestRange : Node3D
                 Me = mounted ? _mount : null, Faction = mounted ? _mount.Faction : 0, Camera = _cam,
                 LockTarget = mounted && _lockOn != null && IsInstanceValid(_lockOn) ? _lockOn : null,
                 LockProgress = _lockHeld / Contacts.RadarLockS, Locked = _lock != null,
+                ShowGliding = _perf != null && _perf.Visible && VehicleBody.ReducedTier,
             }, dt);
 
         if (glass)

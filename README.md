@@ -181,6 +181,7 @@ Taking off: open the throttle (hold W), let the plane run down the strip, and pu
 | M | Tactical map, from a vehicle with a command console (Corsair, Zephyr, Colossus) or at the command post by the depot. Click or drag to pick units, right click to attack / escort / move them, Shift+right click to patrol, H hold, F formation, Ctrl+1-9 / 1-9 groups, J jump into one, Deploy calls more in |
 | F11 | Battle drill: two armies of about 100 vehicles fight across the range. Again for about 200 (a battleship each side), again to clear |
 | F3 | Performance readout: frame rate, draw calls, what's on the field, and where each frame's time goes |
+| F12 | Distant tanks glide (a speed-up being tried, off to start with): AI tanks more than 300 m from the camera glide along the ground instead of being fully simulated, back to full physics within 250 m or when a blast shoves them. With F3 open each gliding tank has an amber diamond over it |
 | F4 | On a big screen, the 3D is drawn at about 1080p and sharpened up (faster); F4 draws every pixel instead (and back) |
 | Backspace | Respawn (vehicle and you) |
 | T | Reset the targets |

@@ -145,9 +145,12 @@ public partial class PerfOverlay : PanelContainer
         avg = avg.Over(frames);
         sb.Append($"[color={Ui.Hex(Ui.Dim)}]A frame: {FrameClock.Describe(avg, steps)}[/color]\n");
         sb.Append($"Drawn: [b]{draws:0}[/b] draw calls · {objects:0} objects · {tris / 1e6:0.00} M triangles\n");
-        sb.Append($"Vehicles [b]{vehicles}[/b] ({far} far model, {parked} parked{(VehicleBody.ReducedTier ? $", {VehicleBody.ReducedNow} reduced" : "")}) · structures {structures} · wrecks {wrecks}\n");
+        sb.Append($"Vehicles [b]{vehicles}[/b] ({far} far model, {parked} parked{(VehicleBody.ReducedTier ? $", {VehicleBody.ReducedNow} gliding" : "")}) · structures {structures} · wrecks {wrecks}\n");
         sb.Append($"Shells [b]{c?.ShellCount ?? 0}[/b] · tracer pieces {c?.TracersDrawn ?? 0} · effects {FxNode.Live} · lights {Effects.LightsLive}\n");
         sb.Append($"Nodes {nodes:0} · bodies awake {awake:0}\n");
+        sb.Append(VehicleBody.ReducedTier
+            ? $"[color={Ui.Hex(Ui.Warn)}]Distant tanks glide (F12): ON · {VehicleBody.ReducedNow} gliding now, each marked with an amber diamond[/color]\n"
+            : $"[color={Ui.Hex(Ui.Dim)}]Distant tanks glide (F12): off[/color]\n");
         sb.Append($"[color={Ui.Hex(Ui.Dim)}]{Display.Describe()}[/color]\n");
         if (heavy.Count > 0)
             sb.Append($"[color={Ui.Hex(Ui.Dim)}]Heaviest near you: {string.Join(" · ", heavy.OrderByDescending(x => x.batches).Take(3).Select(x => $"{x.name} {x.batches} batches, {x.shapes} shapes"))}[/color]\n");

@@ -18,6 +18,9 @@ public sealed class MarkerFeed
     public VehicleBody LockTarget;
     public float LockProgress;
     public bool Locked;
+
+    /// <summary>Mark the machines running on the reduced tier (gliding), friend or foe, seen or not (F12 with F3 open).</summary>
+    public bool ShowGliding;
 }
 
 /// <summary>Each side's <see cref="ContactBook"/>: what it knows about the machines it's met.</summary>
@@ -182,6 +185,17 @@ public partial class HudMarkers : Control
 
         // Nearest first, so the closest get their labels when it's crowded.
         _marks.Sort((a, b) => a.Dist.CompareTo(b.Dist));
+        _gliding.Clear();
+        if (f.ShowGliding)
+            foreach (IGridHost h in GridRegistry.Hosts)
+                if (h is VehicleBody o && IsInstanceValid(o) && o.Reduced)
+                {
+                    Vector3 top = o.GlobalTransform * o.CenterOfMass + Vector3.Up * (o.Radius * 0.6f + 1f);
+                    if (cam.IsPositionBehind(top)) continue;
+                    Vector2 at = cam.UnprojectPosition(top);
+                    if (screen.HasPoint(at)) _gliding.Add(at);
+                }
+
         LayOut(view);
         QueueRedraw();
     }
@@ -189,6 +203,11 @@ public partial class HudMarkers : Control
     // ---------------------------------------------------------------- laying out a crowd (MarkerLayout, in Core)
 
     private readonly List<Mark> _shown = new();
+
+    /// <summary>Where the machines running reduced are on screen (only while they're being shown: F12 with F3).</summary>
+    private readonly List<Vector2> _gliding = new();
+
+    private static readonly Color Gliding = new(1f, 0.72f, 0.18f);
     private readonly List<MarkerLayout.Mark> _layPool = new(), _lay = new();
     private List<MarkerLayout.Placed> _laid = new();
     private readonly MarkerLayout.Settings _laySet = new() { MaxFull = MaxFull };
@@ -355,6 +374,13 @@ public partial class HudMarkers : Control
                 for (int i = 0; i < m.Lines.Length; i++)
                     TextTop(new Vector2(p.TextX, p.TextY + i * 17f * _s), m.Lines[i], i == 0 ? 13 : 12, c);
             else if (p.HasTag) TextTop(new Vector2(p.TextX, p.TextY), m.Short, 12, new Color(c, 0.9f));
+        }
+
+        // Machines gliding on the reduced tier: an amber diamond over each.
+        foreach (Vector2 g in _gliding)
+        {
+            float d = 6f * _s;
+            DrawPolyline(new[] { g + new Vector2(0, -d), g + new Vector2(d, 0), g + new Vector2(0, d), g + new Vector2(-d, 0), g + new Vector2(0, -d) }, Gliding, 2f * _s, true);
         }
 
         // Every box's corners in one draw call per colour (four smoothed lines per box, each a new array, was most of

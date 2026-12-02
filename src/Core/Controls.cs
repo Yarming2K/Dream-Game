@@ -128,6 +128,7 @@ public static class Controls
         ["P"] = "Plan a zone", ["L"] = "Live fire (range)", ["T"] = "Targets (range)", ["R"] = "Recover (range)",
         ["Backspace"] = "Respawn", ["Key1"] = "Driver's seat", ["Key2"] = "Gunner's seat", ["Key3"] = "Commander's seat",
         ["F1"] = "Help", ["F3"] = "Performance", ["F4"] = "Render scale", ["F9"] = "Time of day", ["F10"] = "Weather", ["F11"] = "Battle drill",
+        ["F12"] = "Distant tanks glide",
     };
 
     // (Not F5 to F8: run from the Godot editor, those are its own run, run scene, pause and stop keys, and it catches
@@ -139,6 +140,7 @@ public static class Controls
         ["interact"] = "E", ["to_builder"] = "Tab", ["tactical_map"] = "M", ["vehicle_options"] = "O", ["zone_planner"] = "P",
         ["live_fire"] = "L", ["reset_targets"] = "T", ["recover"] = "R", ["respawn"] = "Backspace", ["help"] = "F1",
         ["perf_overlay"] = "F3", ["render_scale"] = "F4", ["time_of_day"] = "F9", ["weather"] = "F10", ["battle_drill"] = "F11",
+        ["reduced_tier"] = "F12",
     };
 
     /// <summary>
