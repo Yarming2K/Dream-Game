@@ -668,6 +668,7 @@ public partial class VehicleBody : RigidBody3D, IGridHost
         {
             Vector3 mount = xf * w.Mount;
             Vector3 end = mount - up * (w.Rest + w.Radius);
+            _rayWhy = null;
             if (grid && !RayMayHitSomething(mount, end))
             {
                 w.Contact = WorldQuery.Ground.Raycast(mount.N(), end.N(), out float gd, out System.Numerics.Vector3 gn);
@@ -682,7 +683,7 @@ public partial class VehicleBody : RigidBody3D, IGridHost
                 space ??= GetWorld3D().DirectSpaceState;
                 _wheelQuery.From = mount;
                 _wheelQuery.To = end;
-                w.Contact = Rays.Cast(space, _wheelQuery, "wheels", out Rays.Hit hit);
+                w.Contact = Rays.Cast(space, _wheelQuery, _rayWhy ?? "wheels off the island's grid", out Rays.Hit hit);
                 if (w.Contact)
                 {
                     w.HitPos = hit.Position;
@@ -851,20 +852,25 @@ public partial class VehicleBody : RigidBody3D, IGridHost
         WorldQuery.PropsNear(new Aabb(c - Vector3.One * r, Vector3.One * r * 2f), _nearProps);
     }
 
-    private bool RayMayHitSomething(Vector3 from, Vector3 to)
+    private bool RayMayHitSomething(Vector3 from, Vector3 to) => _rayWhy != null || (_rayWhy = WhyRayMayHit(from, to)) != null;
+
+    /// <summary>What a wheel's ray might meet besides the ground (null: nothing), for counting which it is.</summary>
+    private string WhyRayMayHit(Vector3 from, Vector3 to)
     {
         foreach ((Transform3D toLocal, Aabb box) in _nearHosts)
         {
             Vector3 a = toLocal * from, b = toLocal * to;
-            if (new Aabb(a, Vector3.Zero).Expand(b).Intersects(box)) return true;
+            if (new Aabb(a, Vector3.Zero).Expand(b).Intersects(box)) return "wheels near a machine";
         }
 
-        if (_nearProps.Count == 0) return false;
+        if (_nearProps.Count == 0) return null;
         var seg = new Aabb(from, Vector3.Zero).Expand(to).Grow(0.3f);
         foreach (Aabb p in _nearProps)
-            if (p.Intersects(seg)) return true;
-        return false;
+            if (p.Intersects(seg)) return "wheels near scenery";
+        return null;
     }
+
+    private string _rayWhy;
 
     private static float Wrap(float a)
     {

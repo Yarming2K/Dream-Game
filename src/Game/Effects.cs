@@ -161,6 +161,11 @@ public static class Effects
         }
 
         _amount = d < near ? 1f : 0.4f;
+        // A hard ceiling: with this many alive, only what's near shows (reduced), and further off it's sound only. The
+        // big battle drill had over 4000 alive at once (a cloud screenshot's readout), every one made, moved and
+        // deleted, since in a battle a few hundred metres across everything is within the "far" range.
+        if (live > 1500) return d < near * 0.5f ? 1 : 0;
+        if (live > 900) return d < near ? 1 : 0;
         return d < near ? 2 : d < far ? 1 : 0;
     }
 
