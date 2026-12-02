@@ -18,6 +18,13 @@ public static class GroundGlide
     /// </summary>
     public const float Accel = 3f, Brake = 6f, TurnRate = 0.9f;
 
+    /// <summary>
+    /// The share of its engine's power a machine gets to push with while gliding. On full physics some goes on the small
+    /// steering corrections and the tracks' slip that gliding leaves out: the glide check measured tanks on the
+    /// straights at 30 km/h on full physics and 36 gliding with all of it.
+    /// </summary>
+    public const float PowerShare = 0.85f;
+
     /// <summary>Ground lower than this is the sea's edge; a hull tilted further than this (its up's height) is too steep.</summary>
     public const float WaterLine = 0.4f, SteepestUp = 0.82f;
 
@@ -66,7 +73,7 @@ public static class GroundGlide
         {
             // As on full physics: the throttle's share of the power pushes (no more than grip allows at a crawl), and
             // rolling and air resistance hold it back.
-            float thr = Math.Clamp(input.Throttle, 0f, 1f);
+            float thr = Math.Clamp(input.Throttle, 0f, 1f) * PowerShare;
             want = going ? Mobility.TopSpeed(input.MassKg, input.PowerKw * thr, input.Crr, input.DragArea, input.TopSpeed * 3.6f) : 0f;
             float p = input.PowerKw * 1000f * Mobility.DrivetrainEfficiency * thr;
             float push = Math.Min(p / Math.Max(Math.Abs(s.Speed), 2.5f), 0.5f * input.MassKg * GunMath.Gravity);

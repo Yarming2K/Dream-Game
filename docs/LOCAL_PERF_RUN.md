@@ -27,7 +27,7 @@ runs:
 | drill-30hz | `--physics-hz=30` | The same with 100 machines |
 | bigdrill-reduced | `--reduced-tier` | Being tried: AI tanks more than 150 m from the camera glide along the ground instead of being full physics bodies (the reduced tier). Its "Counts" line says how many were reduced, and its summary what they did |
 | drill-reduced | `--reduced-tier` | The same with 100 machines |
-| glide, glide-reduced | (none), `--reduced-tier` | Forty tanks always on the move along the airstrip, without and with the reduced tier. Copy glide-reduced's "Distant tanks gliding" lines whole: any CHECK in them matters |
+| glide, glide-reduced | (none), `--reduced-tier` | Forty tanks always on the move along the airstrip, without and with the reduced tier. Copy both runs' "Glide scene" lines and glide-reduced's "Distant tanks gliding" lines whole: any CHECK in them matters |
 | scale-50, scale-100, scale-150, scale-200 | `--units=N` | The same mix of machines at four sizes: how the cost grows with the battle. Put these four in a table (FPS, the average frame's parts, and the game's systems) |
 | movers | (none) | The moving-parts check: its `movers.txt` lines must all say OK |
 

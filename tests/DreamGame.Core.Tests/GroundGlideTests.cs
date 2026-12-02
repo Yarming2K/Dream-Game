@@ -50,7 +50,7 @@ public class GroundGlideTests
         // A 30 t tank with 400 kW on tracks: on full physics, at 0.8 throttle, its engine holds it well under 65 km/h.
         var s = At(0, 0);
         var input = Drive(0.8f) with { TopSpeed = 65f / 3.6f, PowerKw = 400f, MassKg = 30000f, Crr = 0.06f, DragArea = 6f };
-        float cruise = Mobility.TopSpeed(30000f, 320f, 0.06f, 6f, 65f);
+        float cruise = Mobility.TopSpeed(30000f, 400f * 0.8f * GroundGlide.PowerShare, 0.06f, 6f, 65f);
         // It creeps up to its cruising speed (the push hardly beats the resistance near it) and never passes it.
         for (int i = 0; i < 120 * 60; i++)
         {
