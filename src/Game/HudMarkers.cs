@@ -343,6 +343,7 @@ public partial class HudMarkers : Control
     private void DrawMarks()
     {
         foreach (List<Vector2> l in _boxSegs.Values) l.Clear();
+        _edgeLabels.Clear();
         // Your units and stations out of view: chevrons at the screen's edge.
         foreach (Mark m in _marks)
             if (!m.OnScreen)
@@ -415,6 +416,7 @@ public partial class HudMarkers : Control
     }
 
     private readonly Dictionary<Color, List<Vector2>> _boxSegs = new();
+    private readonly List<Rect2> _edgeLabels = new();
 
     /// <summary>
     /// One corner of a box with a gap in the middle of each side (k: 0 top left, 1 top right, 2 bottom right, 3 bottom
@@ -476,8 +478,23 @@ public partial class HudMarkers : Control
         HorizontalAlignment align = d.X > 0.3f ? HorizontalAlignment.Right : d.X < -0.3f ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         // (On the right edge the name ends just short of the chevron. It used to start 400 px to its left, so on a wide
         // screen it floated a third of the way across, over whatever was there: seen in the first cloud screenshots.)
-        for (int i = 0; i < 2 && i < m.Lines.Length; i++)
-            Text(at + new Vector2(0, i * 16f * _s - 6f * _s), m.Lines[i], 12, c, align);
+        // Two chevrons close together would put their names on top of each other: the later one slides along the edge
+        // a line at a time, or goes without its name if there's no room (the chevron stays).
+        int lines = Mathf.Min(2, m.Lines.Length);
+        float w = 0, lh = 16f * _s;
+        for (int i = 0; i < lines; i++) w = Mathf.Max(w, m.Lines[i].Length * CharW(12));
+        Vector2 slide = Mathf.Abs(d.X) > 0.3f ? new Vector2(0, d.Y >= 0 ? -lh : lh) : new Vector2(d.X >= 0 ? -w - 8f * _s : w + 8f * _s, 0);
+        for (int tries = 0; tries < 4; tries++)
+        {
+            Vector2 top = at + slide * tries + new Vector2(0, -6f * _s - 12f * _s);
+            float left = align == HorizontalAlignment.Right ? top.X - w : align == HorizontalAlignment.Center ? top.X - w * 0.5f : top.X;
+            var rect = new Rect2(left, top.Y, w, lh * lines + 2f * _s);
+            if (_edgeLabels.Exists(r => r.Intersects(rect))) continue;
+            _edgeLabels.Add(rect);
+            for (int i = 0; i < lines; i++)
+                Text(at + slide * tries + new Vector2(0, i * lh - 6f * _s), m.Lines[i], 12, c, align);
+            return;
+        }
     }
 
     /// <summary>Locking on: four chevrons close in and turn; locked, the box closes into a solid square with a diamond.</summary>
