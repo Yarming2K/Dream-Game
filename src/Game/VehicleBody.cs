@@ -841,11 +841,12 @@ public partial class VehicleBody : RigidBody3D, IGridHost
         foreach (IGridHost h in _nearby)
         {
             if (h == this || h.Body == null || !IsInstanceValid(h.Body) || h.Model.Sections.Count == 0) continue;
-            // Its hull's box in its own frame, a metre larger all round (turrets and guns sit above the hull,
-            // well clear of the ground where wheel rays are).
+            // Its hull's box in its own frame, half a metre larger all round (turrets and guns sit above the hull,
+            // well clear of the ground where wheel rays are). (A metre, before: in the big drill's ranks, with tanks
+            // 7 m apart, that sent most wheels to the physics engine, 12,000 rays a second in a cloud run.)
             Section hull = h.Model.Sections[0];
-            Vector3 lo = hull.Min.G() * Conv.CS - Vector3.One * (Conv.CS * 0.5f + 1f);
-            Vector3 hi = hull.Max.G() * Conv.CS + Vector3.One * (Conv.CS * 0.5f + 1f);
+            Vector3 lo = hull.Min.G() * Conv.CS - Vector3.One * (Conv.CS * 0.5f + 0.5f);
+            Vector3 hi = hull.Max.G() * Conv.CS + Vector3.One * (Conv.CS * 0.5f + 0.5f);
             _nearHosts.Add((h.Body.GlobalTransform.AffineInverse(), new Aabb(lo, hi - lo)));
         }
 

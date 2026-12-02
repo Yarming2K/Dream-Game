@@ -112,6 +112,15 @@ public partial class TestRange
         }
 
         float step = big ? 7f : 8f;
+        // What's already standing on the range (its parked vehicles, its buildings): no tank is put down on top of
+        // one. The drill used to put a Jackal 2 m from the parked Mole and tanks inside the Siege fortress's and a
+        // flak nest's footprints, found in a cloud run: overlapping bodies the physics engine had to push apart every
+        // step, and every wheel near them asking the engine instead of the island's height grid.
+        var standing = new List<(Vector3 at, float r)>();
+        foreach (IGridHost h in GridRegistry.Hosts)
+            if (h.Body is Node3D b && IsInstanceValid(b) && b.IsInsideTree())
+                standing.Add((b.GlobalPosition, h.Radius));
+        bool Clear(Vector3 at) => standing.TrueForAll(o => new Vector2(o.at.X - at.X, o.at.Z - at.Z).Length() > o.r + 5f);
         for (int side = 0; side < 2; side++)
         {
             float zFront = side == 0 ? 150f : -110f, dirZ = side == 0 ? 1f : -1f;
@@ -121,6 +130,7 @@ public partial class TestRange
                 float x = (i - (perRow - 1) / 2f) * step + (r % 2) * step * 0.5f;
                 float z = zFront + dirZ * r * 12f;
                 if (side == 1 && Mathf.Abs(x) < 7f && Mathf.Abs(z + 180f) < 12f) continue;
+                if (!Clear(new Vector3(x, 0, z))) continue;
                 _drillQueue.Enqueue((land[(r * 3 + i) % land.Length], side, new Vector3(x, 0, z), side == 0 ? 0f : 180f));
             }
 
