@@ -475,7 +475,7 @@ public partial class VehicleBody
         if (target == null || !IsInstanceValid(target) || target.Submerged < 0.05f || target.DepthM > 3f) return;
         Vector3 from = GlobalPosition, to = target.GlobalTransform * target.CenterOfMass;
         if (from.DistanceTo(to) > 900f) return;
-        Vector3 lead = GunMath.LeadTarget(from.N(), to.N(), target.LinearVelocity.N(), Torpedoes.Speed).G();
+        Vector3 lead = GunMath.LeadTarget(from.N(), to.N(), target.Velocity.N(), Torpedoes.Speed).G();
         FireTorpedo(false, lead);
     }
 

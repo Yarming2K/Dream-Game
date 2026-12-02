@@ -352,7 +352,7 @@ public partial class VehicleBody
         if (_aiVehicleTarget != null)
         {
             targetPos = _aiVehicleTarget.GlobalTransform * _aiVehicleTarget.CenterOfMass;
-            targetVel = _aiVehicleTarget.LinearVelocity;
+            targetVel = _aiVehicleTarget.Velocity;
         }
         else
         {

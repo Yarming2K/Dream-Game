@@ -46,7 +46,8 @@ public static class ContactBooks
 /// The contact markers (see "Contact markers" in docs/DESIGN.md), a layer over the view under the HUD: a box with a
 /// gap in the middle of each side round every contact you know of, coloured by what it is to you, with only what you
 /// know beside it. Your units under orders say what they're doing, with a line to where they're going and a red ring
-/// while they're under fire; your units and stations out of view get a chevron at the screen's edge. A radar lock
+/// while they're under fire; your units and stations out of view get a chevron at the screen's edge. In a crowd, far-off
+/// bunches share a box and every box keeps a short tag (see <see cref="MarkerLayout"/>). A radar lock
 /// closes in on its target as four turning chevrons, then holds as a solid box.
 /// </summary>
 public partial class HudMarkers : Control
@@ -60,8 +61,11 @@ public partial class HudMarkers : Control
         public Relation Rel;
         public Vector2 At;
         public float R, Dist;
-        public bool OnScreen, Air, Station, UnderFire, Ordered;
+        public bool OnScreen, Air, Station, UnderFire, Ordered, Important;
         public string[] Lines;
+
+        /// <summary>The one-line tag every box gets when it has no full label.</summary>
+        public string Short;
         public Vector2? Dest;
         public Vector2 EdgeDir;
     }
@@ -70,7 +74,8 @@ public partial class HudMarkers : Control
     private readonly List<Vector3> _friends = new();
     private MarkerFeed _f;
     private float _s = 1f, _t, _learnT;
-    private const int MaxBoxes = 150, MaxLabels = 40;
+    /// <summary>How many contacts on screen are laid out at most (the nearest), and how many get full labels.</summary>
+    private const int MaxShown = 300, MaxFull = 12;
 
     public HudMarkers()
     {
@@ -95,6 +100,7 @@ public partial class HudMarkers : Control
         Camera3D cam = f.Camera;
         if (cam == null || !IsInstanceValid(cam))
         {
+            _laid.Clear();
             QueueRedraw();
             return;
         }
@@ -169,12 +175,91 @@ public partial class HudMarkers : Control
             if (friend && o.Order is OrderKind.Move or OrderKind.Patrol && !cam.IsPositionBehind(o.OrderPoint))
                 m.Dest = cam.UnprojectPosition(o.OrderPoint);
             m.Lines = Tag(o, rel, dist, book.KnowsType(id), friend);
+            m.Short = ShortTag(o, rel, dist, book.KnowsType(id), friend);
+            m.Important = o == f.LockTarget || rel == Relation.YourGroup || m.Ordered || m.UnderFire;
             _marks.Add(m);
         }
 
         // Nearest first, so the closest get their labels when it's crowded.
         _marks.Sort((a, b) => a.Dist.CompareTo(b.Dist));
+        LayOut(view);
         QueueRedraw();
+    }
+
+    // ---------------------------------------------------------------- laying out a crowd (MarkerLayout, in Core)
+
+    private readonly List<Mark> _shown = new();
+    private readonly List<MarkerLayout.Mark> _layPool = new(), _lay = new();
+    private List<MarkerLayout.Placed> _laid = new();
+    private readonly MarkerLayout.Settings _laySet = new() { MaxFull = MaxFull };
+    private readonly Dictionary<int, float> _charW = new();
+    private float _tagCharW;
+
+    /// <summary>
+    /// Shares boxes among bunched contacts and places every box's text without overlaps (see MarkerLayout): full labels
+    /// for the important and the nearest, a one-line tag on every other box. Aiming (the middle of the screen) at a
+    /// shared box spreads it out.
+    /// </summary>
+    private void LayOut(Vector2 view)
+    {
+        _shown.Clear();
+        _lay.Clear();
+        foreach (Mark m in _marks)
+            if (m.OnScreen && _shown.Count < MaxShown)
+                _shown.Add(m);
+        while (_layPool.Count < _shown.Count) _layPool.Add(new MarkerLayout.Mark());
+        float line = 17f * _s, cw13 = CharW(13), cw12 = CharW(12);
+        _tagCharW = cw12;
+        for (int i = 0; i < _shown.Count; i++)
+        {
+            Mark m = _shown[i];
+            MarkerLayout.Mark l = _layPool[i];
+            l.X = m.At.X;
+            l.Y = m.At.Y;
+            l.R = m.R;
+            l.Colour = (int)m.Rel;
+            l.Air = m.Air;
+            l.Important = m.Important;
+            l.Keep = m.Important || m.Station;
+            l.Dist = m.Dist;
+            int widest = 0;
+            for (int k = 1; k < m.Lines.Length; k++) widest = Mathf.Max(widest, m.Lines[k].Length);
+            l.FullW = Mathf.Max(m.Lines.Length > 0 ? m.Lines[0].Length * cw13 : 0, widest * cw12) + 4f * _s;
+            l.FullH = m.Lines.Length * line;
+            l.TagW = m.Short.Length * cw12 + 4f * _s;
+            l.TagH = 15f * _s;
+            _lay.Add(l);
+        }
+
+        _laySet.Gap = 6f * _s;
+        _laySet.UnderGap = 9f * _s;
+        _laySet.AimReach = 14f * _s;
+        // Only boxes at (about) their smallest size share: far off. Close up, each keeps its own.
+        _laySet.ShareR = 12f * _s * 1.35f;
+        _laySet.MaxShareW = 180f * _s;
+        _laySet.MaxShareH = 90f * _s;
+        _laySet.SharedTag ??= (marks, p) => (SharedTag(p).Length * _tagCharW + 4f * _s, 15f * _s);
+        _laid = MarkerLayout.Lay(_lay, view.X, view.Y, view.X * 0.5f, view.Y * 0.5f, _laySet, out _);
+    }
+
+    /// <summary>About how wide a character is at a text size (the HUD's spaced capitals), worked out once per size.</summary>
+    private float CharW(int size)
+    {
+        int px = Mathf.RoundToInt(size * _s);
+        if (_charW.TryGetValue(px, out float w)) return w;
+        const string sample = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ·";
+        w = GlassStyle.Label.GetStringSize(sample, HorizontalAlignment.Left, -1, px).X / sample.Length * 1.06f;
+        return _charW[px] = w;
+    }
+
+    /// <summary>A shared box's tag: how many of each colour in it, then the nearest one's range ("×7 · 1.9 km", "×4 ×3 · 2.1 km").</summary>
+    private string SharedTag(MarkerLayout.Placed p)
+    {
+        List<(int Colour, int Count)> counts = MarkerLayout.Colours(_lay, p);
+        var sb = new System.Text.StringBuilder();
+        foreach ((int _, int n) in counts) sb.Append('×').Append(n).Append(' ');
+        sb.Append("· ").Append(Contacts.Range(_shown[p.Members[0]].Dist));
+        return sb.ToString();
     }
 
     private readonly Dictionary<ulong, bool> _sight = new();
@@ -212,6 +297,19 @@ public partial class HudMarkers : Control
         };
     }
 
+    /// <summary>The one line every box gets: a friend's callsign; what a hostile is, if known, and how far; else how far.</summary>
+    private static string ShortTag(VehicleBody o, Relation rel, float dist, bool knowsType, bool friend)
+    {
+        if (friend) return o.Callsign.ToUpperInvariant();
+        string range = Contacts.Range(dist);
+        return rel switch
+        {
+            Relation.Hostile when knowsType => $"{o.ShortName.ToUpperInvariant()} {range}",
+            Relation.PossibleHostile => $"? {range}",
+            _ => range,
+        };
+    }
+
     // ---------------------------------------------------------------- drawing
 
     public override void _Draw()
@@ -226,29 +324,37 @@ public partial class HudMarkers : Control
     private void DrawMarks()
     {
         foreach (List<Vector2> l in _boxSegs.Values) l.Clear();
-        int boxes = 0, labels = 0;
+        // Your units and stations out of view: chevrons at the screen's edge.
         foreach (Mark m in _marks)
-        {
-            Color c = ColorOf(m.Rel);
             if (!m.OnScreen)
+                Edge(m, ColorOf(m.Rel));
+
+        foreach (MarkerLayout.Placed p in _laid)
+        {
+            Mark m = _shown[p.Members[0]];
+            Color c = ColorOf(m.Rel);
+            var at = new Vector2(p.X, p.Y);
+            if (p.Shared)
             {
-                Edge(m, c);
+                // A bunch: one box round them all, its corners in each colour it holds, with how many of each.
+                List<(int Colour, int Count)> counts = MarkerLayout.Colours(_lay, p);
+                for (int k = 0; k < 4; k++) Corner(at, p.RX, p.RY, k, ColorOf((Relation)counts[k % counts.Count].Colour));
+                Color main = ColorOf((Relation)counts[0].Colour);
+                if (!m.Air) DrawLine(at + new Vector2(-p.RX * 0.55f, p.RY + 6f * _s), at + new Vector2(p.RX * 0.55f, p.RY + 6f * _s), main, 2f * _s, true);
+                if (p.HasTag) SharedText(p, counts);
                 continue;
             }
 
-            if (++boxes > MaxBoxes) continue;
-            if (m.Dest.HasValue) OrderLine(m.At, m.Dest.Value, m.R, c);
-            Box(m.At, m.R, c, 2f * _s);
-            if (m.Station) DrawPolyline(new[] { m.At + new Vector2(-m.R * 0.5f, -m.R - 5f * _s), m.At + new Vector2(0, -m.R - 13f * _s), m.At + new Vector2(m.R * 0.5f, -m.R - 5f * _s) }, c, 2f * _s, true);
-            else if (!m.Air) DrawLine(m.At + new Vector2(-m.R * 0.55f, m.R + 6f * _s), m.At + new Vector2(m.R * 0.55f, m.R + 6f * _s), c, 2f * _s, true);
-            if (m.Rel == Relation.Unknown) DrawRect(new Rect2(m.At - new Vector2(2, 2) * _s, new Vector2(4, 4) * _s), new Color(c, 0.7f));
-            if (m.Rel == Relation.PossibleHostile) Text(m.At + new Vector2(0, -m.R - 10f * _s), "?", 16, c, HorizontalAlignment.Center);
-            if (m.UnderFire) DrawArc(m.At, m.R * 1.55f, 0, Mathf.Tau, 40, new Color(Hostile, 0.5f + 0.5f * Mathf.Sin(_t * 6f)), 2f * _s, true);
-            bool label = labels < MaxLabels || m.Rel == Relation.YourGroup || m.Ordered;
-            if (!label) continue;
-            labels++;
-            for (int i = 0; i < m.Lines.Length; i++)
-                Text(m.At + new Vector2(m.R + 9f * _s, -m.R + 4f * _s + i * 17f * _s), m.Lines[i], i == 0 ? 13 : 12, c, HorizontalAlignment.Left);
+            if (m.Dest.HasValue) OrderLine(at, m.Dest.Value, m.R, c);
+            for (int k = 0; k < 4; k++) Corner(at, m.R, m.R, k, c);
+            if (m.Station) DrawPolyline(new[] { at + new Vector2(-m.R * 0.5f, -m.R - 5f * _s), at + new Vector2(0, -m.R - 13f * _s), at + new Vector2(m.R * 0.5f, -m.R - 5f * _s) }, c, 2f * _s, true);
+            else if (!m.Air) DrawLine(at + new Vector2(-m.R * 0.55f, m.R + 6f * _s), at + new Vector2(m.R * 0.55f, m.R + 6f * _s), c, 2f * _s, true);
+            if (m.Rel == Relation.Unknown) DrawRect(new Rect2(at - new Vector2(2, 2) * _s, new Vector2(4, 4) * _s), new Color(c, 0.7f));
+            if (m.UnderFire) DrawArc(at, m.R * 1.55f, 0, Mathf.Tau, 40, new Color(Hostile, 0.5f + 0.5f * Mathf.Sin(_t * 6f)), 2f * _s, true);
+            if (p.Full)
+                for (int i = 0; i < m.Lines.Length; i++)
+                    TextTop(new Vector2(p.TextX, p.TextY + i * 17f * _s), m.Lines[i], i == 0 ? 13 : 12, c);
+            else if (p.HasTag) TextTop(new Vector2(p.TextX, p.TextY), m.Short, 12, new Color(c, 0.9f));
         }
 
         // Every box's corners in one draw call per colour (four smoothed lines per box, each a new array, was most of
@@ -259,22 +365,45 @@ public partial class HudMarkers : Control
         LockOn();
     }
 
+    /// <summary>A shared box's tag: each colour's count in its colour, then the nearest one's range.</summary>
+    private void SharedText(MarkerLayout.Placed p, List<(int Colour, int Count)> counts)
+    {
+        Font font = GlassStyle.Label;
+        int px = Mathf.RoundToInt(12 * _s);
+        var at = new Vector2(p.TextX, p.TextY);
+        foreach ((int colour, int n) in counts)
+        {
+            string part = $"×{n} ";
+            TextTop(at, part, 12, ColorOf((Relation)colour));
+            at.X += font.GetStringSize(part, HorizontalAlignment.Left, -1, px).X;
+        }
+
+        TextTop(at, "· " + Contacts.Range(_shown[p.Members[0]].Dist), 12, new Color(ColorOf((Relation)counts[0].Colour), 0.9f));
+    }
+
+    /// <summary>Text placed by its top left corner.</summary>
+    private void TextTop(Vector2 topLeft, string text, int size, Color c)
+    {
+        int px = Mathf.RoundToInt(size * _s);
+        Text(topLeft + new Vector2(0, GlassStyle.Label.GetAscent(px)), text, size, c, HorizontalAlignment.Left);
+    }
+
     private readonly Dictionary<Color, List<Vector2>> _boxSegs = new();
 
-    /// <summary>A box with a gap in the middle of each side (gathered, and drawn with the others of its colour).</summary>
-    private void Box(Vector2 c, float r, Color col, float w, float gap = 0.36f)
+    /// <summary>
+    /// One corner of a box with a gap in the middle of each side (k: 0 top left, 1 top right, 2 bottom right, 3 bottom
+    /// left), gathered and drawn with the others of its colour.
+    /// </summary>
+    private void Corner(Vector2 c, float rx, float ry, int k, Color col, float gap = 0.36f)
     {
         if (!_boxSegs.TryGetValue(col, out List<Vector2> segs)) _boxSegs[col] = segs = new List<Vector2>();
-        float l = r * (1f - gap);
-        for (int k = 0; k < 4; k++)
-        {
-            float sx = k is 1 or 2 ? 1f : -1f, sy = k >= 2 ? 1f : -1f;
-            Vector2 corner = c + new Vector2(sx * r, sy * r);
-            segs.Add(c + new Vector2(sx * r, sy * (r - l)));
-            segs.Add(corner);
-            segs.Add(corner);
-            segs.Add(c + new Vector2(sx * (r - l), sy * r));
-        }
+        float lx = rx * (1f - gap), ly = ry * (1f - gap);
+        float sx = k is 1 or 2 ? 1f : -1f, sy = k >= 2 ? 1f : -1f;
+        Vector2 corner = c + new Vector2(sx * rx, sy * ry);
+        segs.Add(c + new Vector2(sx * rx, sy * (ry - ly)));
+        segs.Add(corner);
+        segs.Add(corner);
+        segs.Add(c + new Vector2(sx * (rx - lx), sy * ry));
     }
 
     private void Text(Vector2 at, string text, int size, Color c, HorizontalAlignment align)

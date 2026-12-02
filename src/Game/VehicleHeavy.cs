@@ -15,7 +15,7 @@ public partial class VehicleBody
     private float _legs;
 
     /// <summary>How steady it is right now (building, braced, or loose).</summary>
-    public Mount Mount => Emplacement.MountOf(IsBuilding, IsNaval, IsAir, _stabilizers, LinearVelocity.Length());
+    public Mount Mount => Emplacement.MountOf(IsBuilding, IsNaval, IsAir, _stabilizers, Velocity.Length());
 
     public bool HasHeavyWeapons => Guns.Any(g => g.Alive && g.Info.BreechDef.Breech.Heavy);
 
@@ -37,7 +37,7 @@ public partial class VehicleBody
     private void AnimateStabilizers(float dt)
     {
         if (_stabilizers == 0) return;
-        bool down = !IsAir && !IsNaval && LinearVelocity.Length() < Emplacement.BraceSpeedMs;
+        bool down = !IsAir && !IsNaval && Velocity.Length() < Emplacement.BraceSpeedMs;
         float was = _legs;
         _legs = Mathf.MoveToward(_legs, down ? 1f : 0f, dt * 1.5f);
         if (Mathf.IsEqualApprox(was, _legs) && _legs is 0f or 1f) return;

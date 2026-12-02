@@ -101,6 +101,10 @@ public static class Bench
                     VehicleBody.OldParking = true;
                     Variant += " old-parking";
                     break;
+                case "reduced-tier":
+                    VehicleBody.ReducedTier = true;
+                    Variant += " reduced-tier";
+                    break;
                 case "physics-hz" when int.TryParse(value, out int hz) && hz is >= 20 and <= 120:
                     PhysicsHz = hz;
                     Variant += $" physics-hz={hz}";

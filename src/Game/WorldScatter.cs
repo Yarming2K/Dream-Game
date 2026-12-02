@@ -260,7 +260,7 @@ public partial class WorldScatter : Node3D
         foreach (IGridHost h in GridRegistry.Hosts)
         {
             if (h is not VehicleBody v || !IsInstanceValid(v) || v.IsNaval) continue;
-            Vector3 vel = v.LinearVelocity;
+            Vector3 vel = v.Velocity;
             float speed = vel.Length();
             if (speed < 0.8f) continue;
             if (v.IsAir && v.GlobalPosition.Y - (WorldQuery.Ground?.HeightAt(v.GlobalPosition.X, v.GlobalPosition.Z) ?? 0f) > 12f) continue;

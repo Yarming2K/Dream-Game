@@ -27,7 +27,7 @@ public partial class TestRange
     private StringBuilder _benchCsv;
     private readonly List<(float t, double fps, double[] perf, string heavy, FrameClock.Frame clock, double steps, double gc)> _benchRows = new();
     private System.TimeSpan _benchGc;
-    private readonly List<(double nodes, int awake, int shapes, int colliderUpdates, int vehicles)> _benchCounts = new();
+    private readonly List<(double nodes, int awake, int shapes, int colliderUpdates, int vehicles, int reduced)> _benchCounts = new();
     private readonly HashSet<int> _benchShotAt = new();
 
     private void BenchStart()
@@ -35,7 +35,7 @@ public partial class TestRange
         _benchDir = Bench.Folder();
         // Per frame, from the frame clock (see FrameClock): physics steps, the physics engine, the game's physics code,
         // its per-frame code, drawing on the processor and on the graphics card, and garbage collection.
-        _benchCsv = new StringBuilder("t,fps,frame_ms,physics_steps,engine_ms,physics_code_ms,queued_ms,frame_code_ms,draw_cpu_ms,draw_gpu_ms,other_ms,gc_ms," +
+        _benchCsv = new StringBuilder("t,fps,frame_ms,physics_steps,engine_ms,physics_code_ms,queued_ms,frame_code_ms,frame_queued_ms,upkeep_ms,draw_cpu_ms,render_ms,draw_gpu_ms,between_ms,other_ms,gc_ms," +
                                       "draw_calls,objects,triangles_m,vehicles,awake_bodies,shapes,collider_updates,shells,tracers,effects,lights,nodes,screenshot," +
                                       string.Join(",", Perf.Names.Select(n => n.Replace(' ', '_') + "_ms")) + "\n");
         for (int i = 0; i < Perf.Names.Length; i++) Perf.Take(i, out _);
@@ -299,7 +299,8 @@ public partial class TestRange
         string F(double v) => v.ToString("0.00", CultureInfo.InvariantCulture);
         _benchCsv.Append(string.Join(",",
             F(_benchT), F(fps), F(1000.0 * span / frames),
-            F(steps), F(clock.Engine), F(clock.PhysicsCode), F(clock.Queued), F(clock.FrameCode), F(clock.DrawCpu), F(clock.DrawGpu), F(clock.Other), F(gc),
+            F(steps), F(clock.Engine), F(clock.PhysicsCode), F(clock.Queued), F(clock.FrameCode), F(clock.FrameQueued), F(clock.Upkeep),
+            F(clock.DrawCpu), F(clock.Render), F(clock.DrawGpu), F(clock.Between), F(clock.Other), F(gc),
             Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame).ToString("0", CultureInfo.InvariantCulture),
             Performance.GetMonitor(Performance.Monitor.RenderTotalObjectsInFrame).ToString("0", CultureInfo.InvariantCulture),
             F(Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame) / 1e6),
@@ -314,7 +315,7 @@ public partial class TestRange
             shot) + "," + string.Join(",", perf.Select(F)) + "\n");
         if (shot == "") _benchRows.Add((_benchT, fps, perf, heavyText, clock, steps, gc));
         double nodes = Performance.GetMonitor(Performance.Monitor.ObjectNodeCount);
-        _benchCounts.Add((nodes, awake, shapes, colliderUpdates, vehicles));
+        _benchCounts.Add((nodes, awake, shapes, colliderUpdates, vehicles, VehicleBody.ReducedNow));
 
         if (_benchT >= Bench.Seconds) BenchFinish();
     }
@@ -395,17 +396,11 @@ public partial class TestRange
             s.AppendLine($"Slowest second at {worst.t:0} s ({worst.fps:0.0} FPS). A frame then: {FrameClock.Describe(worst.clock, worst.steps)}; " +
                          $"within those, garbage collection {worst.gc:0.0} ms. In the game's systems: " +
                          string.Join(" · ", Perf.Names.Select((n, i) => $"{n} {worst.perf[i]:0.00} ms")));
-            var mean = new FrameClock.Frame
-            {
-                Engine = _benchRows.Average(r => r.clock.Engine), PhysicsCode = _benchRows.Average(r => r.clock.PhysicsCode),
-                Queued = _benchRows.Average(r => r.clock.Queued), Total = _benchRows.Average(r => r.clock.Total),
-                FrameCode = _benchRows.Average(r => r.clock.FrameCode), DrawCpu = _benchRows.Average(r => r.clock.DrawCpu),
-                DrawGpu = _benchRows.Average(r => r.clock.DrawGpu),
-            };
+            FrameClock.Frame mean = _benchRows.Aggregate(default(FrameClock.Frame), (a, r) => a.Plus(r.clock)).Over(_benchRows.Count);
             s.AppendLine($"Average frame: {FrameClock.Describe(mean, _benchRows.Average(r => r.steps))}; within those, garbage collection {_benchRows.Average(r => r.gc):0.0} ms");
             s.AppendLine("Average per frame in the game's systems: " + string.Join(" · ", Perf.Names.Select((n, i) => $"{n} {_benchRows.Average(r => r.perf[i]):0.00} ms")));
             if (_benchCounts.Count > 0)
-                s.AppendLine($"Counts (average): {_benchCounts.Average(x => x.vehicles):0} vehicles, {_benchCounts.Average(x => x.nodes):0} nodes, " +
+                s.AppendLine($"Counts (average): {_benchCounts.Average(x => x.vehicles):0} vehicles ({_benchCounts.Average(x => x.reduced):0} reduced), {_benchCounts.Average(x => x.nodes):0} nodes, " +
                              $"{_benchCounts.Average(x => x.awake):0} bodies awake, {_benchCounts.Average(x => x.shapes):0} collision shapes, " +
                              $"{_benchCounts.Average(x => x.colliderUpdates):0.0} collider updates a second");
             if (worst.heavy != "") s.AppendLine($"Heaviest near the camera then: {worst.heavy}");

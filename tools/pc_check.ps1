@@ -65,6 +65,9 @@ if ($Perf) {
     $runs += ,@("bigdrill-old-targeting", "bigdrill", 40, "--old-targeting")
     $runs += ,@("bigdrill-30hz", "bigdrill", 40, "--physics-hz=30")
     $runs += ,@("drill-30hz", "drill", 40, "--physics-hz=30")
+    # Being tried: AI tanks far from the camera glide along the ground instead of being simulated (the reduced tier).
+    $runs += ,@("bigdrill-reduced", "bigdrill", 40, "--reduced-tier")
+    $runs += ,@("drill-reduced", "drill", 40, "--reduced-tier")
     # How the cost grows with the battle's size: the same mix at 50, 100, 150 and 200 machines.
     foreach ($n in 50, 100, 150, 200) { $runs += ,@("scale-$n", "drill", 40, "--units=$n") }
     # (The moving parts' bodies moved to hang from the vehicle's body: their check, too.)
@@ -96,7 +99,7 @@ foreach ($r in $runs) {
         $csv = Import-Csv -Encoding UTF8 "$($folder.FullName)\bench.csv"
         if ($csv) {
             # Where a frame's time goes (the game's frame clock), then what was on screen.
-            $cols = "frame_ms", "physics_steps", "engine_ms", "physics_code_ms", "queued_ms", "frame_code_ms", "draw_cpu_ms", "draw_gpu_ms", "other_ms", "gc_ms", "draw_calls", "objects", "nodes", "shells", "vehicles"
+            $cols = "frame_ms", "physics_steps", "engine_ms", "physics_code_ms", "queued_ms", "frame_code_ms", "frame_queued_ms", "upkeep_ms", "draw_cpu_ms", "render_ms", "draw_gpu_ms", "between_ms", "other_ms", "gc_ms", "draw_calls", "objects", "nodes", "shells", "vehicles"
             $avg = foreach ($c in $cols) { "$c " + [math]::Round(($csv | Measure-Object -Property $c -Average).Average, 2) }
             $report.Add("Averages: " + ($avg -join ", ") + "; worst frame_ms " + [math]::Round(($csv | Measure-Object -Property frame_ms -Maximum).Maximum, 1))
         }

@@ -25,10 +25,15 @@ runs:
 | bigdrill-old-targeting | `--old-targeting` | Every crew looking round the world itself again (the old way): what the shared target book saves |
 | bigdrill-30hz | `--physics-hz=30` | Being tried: 30 physics steps a second instead of 60 |
 | drill-30hz | `--physics-hz=30` | The same with 100 machines |
+| bigdrill-reduced | `--reduced-tier` | Being tried: AI tanks more than 300 m from the camera glide along the ground instead of being full physics bodies (the reduced tier). Its "Counts" line says how many were reduced |
+| drill-reduced | `--reduced-tier` | The same with 100 machines |
 | scale-50, scale-100, scale-150, scale-200 | `--units=N` | The same mix of machines at four sizes: how the cost grows with the battle. Put these four in a table (FPS, the average frame's parts, and the game's systems) |
 | movers | (none) | The moving-parts check: its `movers.txt` lines must all say OK |
 
-All of it takes about 45 to 60 minutes (the drills run slower than real time; the script waits). The trace (step 2)
+Each run's "Average frame" line now also splits out what used to be "other": the frame code's queued work and HUD
+drawing, upkeep (timers, freeing nodes), the renderer's whole frame, and the time between frames. Copy it whole.
+
+All of it takes about 50 to 70 minutes (the drills run slower than real time; the script waits). The trace (step 2)
 is wanted again: the cloud Claude reads it alongside the numbers.
 
 ## 2. A trace of the big drill (try it; skip it if it won't work)

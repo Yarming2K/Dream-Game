@@ -15,6 +15,7 @@ public partial class FrameClockEnd : Node
 
     // (Cached: a new Callable every step would be garbage.)
     private static readonly Callable QueuedDone = Callable.From(FrameClock.QueuedDone);
+    private static readonly Callable FrameQueuedDone = Callable.From(FrameClock.FrameQueuedDone);
 
     public override void _PhysicsProcess(double delta)
     {
@@ -24,5 +25,10 @@ public partial class FrameClockEnd : Node
         QueuedDone.CallDeferred();
     }
 
-    public override void _Process(double delta) => FrameClock.FrameCodeEnded(Stopwatch.GetTimestamp());
+    public override void _Process(double delta)
+    {
+        FrameClock.FrameCodeEnded(Stopwatch.GetTimestamp());
+        // The same after the frame's code: the redraws it asked for (the HUD's pieces draw themselves then) come first.
+        FrameQueuedDone.CallDeferred();
+    }
 }

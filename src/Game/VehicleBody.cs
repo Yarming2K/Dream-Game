@@ -495,10 +495,14 @@ public partial class VehicleBody : RigidBody3D, IGridHost
         // Ships hold the telegraph's speed whoever is at the wheel, as long as someone is.
         if (IsNaval) Throttle = driver != null && driver.Occupant != Occupant.Empty ? TelegraphThrottle[Telegraph] : 0f;
 
-        UpdatePark(dt, playerDrives);
-        Drive(dt);
-        DozeTick(dt);
-        RutTick(dt);
+        // Far from the camera, with --reduced-tier, it glides along the ground instead (see VehicleReduced).
+        if (!ReducedTick(dt, playerDrives))
+        {
+            UpdatePark(dt, playerDrives);
+            Drive(dt);
+            DozeTick(dt);
+            RutTick(dt);
+        }
         long t1 = Perf.Now;
         Perf.Add(Perf.Vehicles, t0);
         if (IsNaval || PropsAlive > 0) NavalDrive(dt);
@@ -597,6 +601,7 @@ public partial class VehicleBody : RigidBody3D, IGridHost
     /// </summary>
     public void Shoved(float impulse)
     {
+        ShovedWhileReduced(impulse);
         if (!Parked) return;
         if (OldParking || impulse / Mathf.Max(Mass, 1f) > 0.5f) Unpark();
     }
@@ -997,7 +1002,7 @@ public partial class VehicleBody : RigidBody3D, IGridHost
             float spreadDeg = (g.Stats.SpreadDeg + (rounds > 1 ? 0.35f : 0f)) * SpreadFor(g);
             float spread = Mathf.DegToRad(spreadDeg) * Mathf.Sqrt(_rng.Randf());
             Vector3 d = dir.Rotated(side, spread).Rotated(dir, _rng.RandfRange(0, Mathf.Tau)).Normalized();
-            Combat.Instance.Fire(this, muzzle + d * (i * 0.6f), d * speed + LinearVelocity, type, g.Stats, spec, byPlayer, fuseM: fuse,
+            Combat.Instance.Fire(this, muzzle + d * (i * 0.6f), d * speed + Velocity, type, g.Stats, spec, byPlayer, fuseM: fuse,
                 tracer: rounds == 1 || i % 2 == 0);
         }
 
@@ -1054,7 +1059,7 @@ public partial class VehicleBody : RigidBody3D, IGridHost
     }
 
     public Vector3 VelocityAt(Vector3 worldPoint) =>
-        LinearVelocity + AngularVelocity.Cross(worldPoint - GlobalTransform * CenterOfMass);
+        Reduced ? _kinVel : LinearVelocity + AngularVelocity.Cross(worldPoint - GlobalTransform * CenterOfMass);
 
     public void OnBlocksRemoved()
     {

@@ -920,7 +920,7 @@ void fragment() {
         float dist = to.Length();
         GunRt gun = Guns.FirstOrDefault(g => g.Alive && g.Info.GunSection >= 0);
         float shell = gun == null ? 800f : gun.Info.BreechDef.Breech.Beam ? 100000f : gun.Stats.MuzzleVelocity;
-        Vector3 lead = GunMath.LeadTarget(comW.N(), tp.N(), (t.LinearVelocity - LinearVelocity).N(), shell).G();
+        Vector3 lead = GunMath.LeadTarget(comW.N(), tp.N(), (t.Velocity - LinearVelocity).N(), shell).G();
         float tof = comW.DistanceTo(lead) / shell;
         lead += Vector3.Up * (0.5f * GunMath.Gravity * tof * tof);
         Vector3 want = (lead - comW).Normalized();
@@ -939,7 +939,7 @@ void fragment() {
             if (dist > 1600f && agl < 350f) want = (Flat(to).Normalized() + Vector3.Up * 0.3f).Normalized();
             if (dist < 300f || (agl < 90f && want.Y < 0f)) Extend(fwd, 6f);
         }
-        else if (dist < 150f && to.Dot(t.LinearVelocity - LinearVelocity) < 0f)
+        else if (dist < 150f && to.Dot(t.Velocity - LinearVelocity) < 0f)
         {
             // About to overshoot or collide: break away and come round.
             Extend(fwd + Flat(to.Cross(Vector3.Up)).Normalized() * 0.6f, 3f);

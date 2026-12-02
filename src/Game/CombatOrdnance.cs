@@ -200,7 +200,7 @@ public partial class Combat
                     return false;
                 }
 
-                aim = GunMath.LeadTarget(m.Pos.N(), tp.N(), m.Target.LinearVelocity.N(), speed).G();
+                aim = GunMath.LeadTarget(m.Pos.N(), tp.N(), m.Target.Velocity.N(), speed).G();
             }
         }
 

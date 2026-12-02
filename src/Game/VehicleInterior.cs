@@ -155,6 +155,7 @@ public partial class VehicleBody
     public override void _ExitTree()
     {
         _interior?.Clear();
+        ForgetReduced();
         GridRegistry.Remove(this);
     }
 }

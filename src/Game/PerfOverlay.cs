@@ -100,15 +100,7 @@ public partial class PerfOverlay : PanelContainer
         if (!Visible) return;
         _frames++;
         _timer += (float)delta;
-        FrameClock.Frame last = FrameClock.Last;
-        _clock.Steps += last.Steps;
-        _clock.Engine += last.Engine;
-        _clock.PhysicsCode += last.PhysicsCode;
-        _clock.Queued += last.Queued;
-        _clock.FrameCode += last.FrameCode;
-        _clock.DrawCpu += last.DrawCpu;
-        _clock.DrawGpu += last.DrawGpu;
-        _clock.Total += last.Total;
+        _clock = _clock.Plus(FrameClock.Last);
         if (_timer < 0.5f) return;
 
         int frames = Mathf.Max(_frames, 1);
@@ -149,15 +141,11 @@ public partial class PerfOverlay : PanelContainer
         var sb = new StringBuilder();
         sb.Append($"[b]{fps:0} FPS[/b]  [color={Good(1000.0 / Mathf.Max((float)fps, 1f), 17, 34)}]{1000.0 / Mathf.Max((float)fps, 1f):0.0} ms[/color]");
         sb.Append('\n');
-        avg.Engine /= frames;
-        avg.PhysicsCode /= frames;
-        avg.Queued /= frames;
-        avg.FrameCode /= frames;
-        avg.DrawCpu /= frames;
-        avg.DrawGpu /= frames;
-        sb.Append($"[color={Ui.Hex(Ui.Dim)}]A frame: {FrameClock.Describe(avg, avg.Steps / (double)frames)}[/color]\n");
+        double steps = avg.Steps / (double)frames;
+        avg = avg.Over(frames);
+        sb.Append($"[color={Ui.Hex(Ui.Dim)}]A frame: {FrameClock.Describe(avg, steps)}[/color]\n");
         sb.Append($"Drawn: [b]{draws:0}[/b] draw calls · {objects:0} objects · {tris / 1e6:0.00} M triangles\n");
-        sb.Append($"Vehicles [b]{vehicles}[/b] ({far} far model, {parked} parked) · structures {structures} · wrecks {wrecks}\n");
+        sb.Append($"Vehicles [b]{vehicles}[/b] ({far} far model, {parked} parked{(VehicleBody.ReducedTier ? $", {VehicleBody.ReducedNow} reduced" : "")}) · structures {structures} · wrecks {wrecks}\n");
         sb.Append($"Shells [b]{c?.ShellCount ?? 0}[/b] · tracer pieces {c?.TracersDrawn ?? 0} · effects {FxNode.Live} · lights {Effects.LightsLive}\n");
         sb.Append($"Nodes {nodes:0} · bodies awake {awake:0}\n");
         sb.Append($"[color={Ui.Hex(Ui.Dim)}]{Display.Describe()}[/color]\n");
