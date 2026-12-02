@@ -1106,7 +1106,8 @@ public partial class TestRange : Node3D
         Perf.Add(Perf.Hud, hudStarted);
         // Big machines spawned mid-game finish building their detailed look, a few milliseconds a frame.
         long built = Perf.Now;
-        GridView.Pump(4.0);
+        GridView.Focus = Mounted ? _mount.View : null;
+        GridView.Pump(5.0);
         GridView.PumpColliders();
         Perf.Add(Perf.Visuals, built);
     }

@@ -37,6 +37,9 @@ public sealed partial class GridView
         public Node3D Node;
         public readonly HashSet<BlockInstance> Blocks = new();
         public bool VisualDirty;
+
+        /// <summary>Waiting in the rebuild queue for close-up damage (so it's queued once).</summary>
+        public bool Queued;
     }
 
     /// <summary>The blocks whose collision is merged into boxes together (see <see cref="ColliderBoxes"/>).</summary>
@@ -468,8 +471,28 @@ public sealed partial class GridView
     /// <summary>How many blocks make a machine big enough to spread its building over frames.</summary>
     private const int BigBuildBlocks = 4000;
 
-    /// <summary>Chunks waiting for their detailed meshes: a big machine's first build (Fresh), or damage seen from close up again.</summary>
-    private static readonly Queue<(GridView View, Chunk Chunk, bool Fresh)> Pending = new();
+    /// <summary>Why a chunk is waiting for its detailed meshes.</summary>
+    private enum Wait
+    {
+        /// <summary>A big machine's first build (may use the meshes its design shares).</summary>
+        Fresh,
+
+        /// <summary>Damage done far off, seen from close up again (its far model is already right).</summary>
+        Stale,
+
+        /// <summary>Damage close up: its far model needs redoing too.</summary>
+        Damage,
+    }
+
+    /// <summary>Chunks waiting for their detailed meshes.</summary>
+    private static readonly Queue<(GridView View, Chunk Chunk, Wait Why)> Pending = new();
+
+    /// <summary>
+    /// The machine whose damage shows at once (the one you're in, set each frame by the scene); every other machine's
+    /// close-up damage is rebuilt within <see cref="Pump"/>'s few milliseconds a frame. Rebuilding each hit straight
+    /// away was 20 to 38 ms a frame in the big drill's opening volleys (a cloud run).
+    /// </summary>
+    public static GridView Focus;
 
     // Damage far away: a machine too far off for its detailed meshes to be drawn (only its far model shows) has the far
     // model updated after a hit, and its detailed meshes rebuilt only once the camera comes near enough to see them.
@@ -500,7 +523,7 @@ public sealed partial class GridView
             if (!gone && v.FarFromViewer()) continue;
             if (!gone)
                 foreach (Chunk c in v._stale)
-                    Pending.Enqueue((v, c, false));
+                    Pending.Enqueue((v, c, Wait.Stale));
             v._stale.Clear();
             (done ??= new List<GridView>()).Add(v);
         }
@@ -520,11 +543,12 @@ public sealed partial class GridView
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
         while (Pending.Count > 0)
         {
-            (GridView v, Chunk c, bool fresh) = Pending.Dequeue();
+            (GridView v, Chunk c, Wait why) = Pending.Dequeue();
+            if (why == Wait.Damage) c.Queued = false;
             if (!c.VisualDirty || !GodotObject.IsInstanceValid(v.Body) || !v._chunks.ContainsKey(c.Key)) continue;
-            // (A first build may use the meshes shared by machines of its design; a damaged chunk can't. Either way its
-            // far model is already right.)
-            v.RebuildVisual(c, share: fresh, initial: true);
+            // (A first build may use the meshes shared by machines of its design; a damaged chunk can't. Only damage
+            // done close up still needs its far model redone.)
+            v.RebuildVisual(c, share: why == Wait.Fresh, initial: why != Wait.Damage);
             c.VisualDirty = false;
             if ((System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0 / System.Diagnostics.Stopwatch.Frequency > budgetMs) break;
         }
@@ -542,7 +566,7 @@ public sealed partial class GridView
         {
             if (c.VisualDirty && spread)
             {
-                Pending.Enqueue((this, c, true));
+                Pending.Enqueue((this, c, Wait.Fresh));
                 continue;
             }
 
@@ -551,6 +575,15 @@ public sealed partial class GridView
             {
                 FarChanged(c.Section, c);
                 if (_stale.Add(c)) StaleViews.Add(this);
+                continue;
+            }
+
+            // Close up: at once for the machine you're in (and while a machine is being made), else within the next
+            // frames' budget (it stays dirty, so it's queued once however many hits it takes meanwhile).
+            if (c.VisualDirty && !_building && this != Focus)
+            {
+                if (!c.Queued) Pending.Enqueue((this, c, Wait.Damage));
+                c.Queued = true;
                 continue;
             }
 
