@@ -484,6 +484,15 @@ public partial class VehicleBody
     {
         VehicleBody best = null;
         float bestD = 900f;
+        if (!TargetBook.Off)
+        {
+            TargetBook.EnemiesNear(Faction, GlobalPosition, bestD, _found);
+            foreach ((float _, TargetGrid<VehicleBody>.Entry e) in _found)
+                if (IsInstanceValid(e.Item) && e.Item != this && e.Item.Model.Blocks.Count > 0 && e.Item.Submerged >= 0.05f)
+                    return e.Item;
+            return null;
+        }
+
         foreach (IGridHost h in GridRegistry.Hosts)
         {
             if (h is not VehicleBody v || v == this || v.Faction == Faction || v.Model.Blocks.Count == 0 || v.Submerged < 0.05f) continue;

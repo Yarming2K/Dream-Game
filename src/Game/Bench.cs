@@ -36,6 +36,13 @@ public static class Bench
     public static string Variant = "";
     public static int PhysicsHz;
 
+    /// <summary>
+    /// How many machines a battle drill brings (--units=N, 20 to 400), in the same mix at every size (about seven in ten
+    /// tanks and trucks, one in ten boats, one in ten aircraft, a few helicopters, and a battleship each side from 150 up),
+    /// for seeing how the cost grows with the size of the battle. 0: the drill's usual sizes.
+    /// </summary>
+    public static int Units;
+
     public static bool Active => Scene != null;
 
     public static readonly string[] Scenes = { "idle", "deck", "jet", "drill", "bigdrill", "look", "village", "movers" };
@@ -63,6 +70,10 @@ public static class Bench
                 case "design":
                     DesignName = value;
                     break;
+                case "units" when int.TryParse(value, out int u) && u is >= 20 and <= 400:
+                    Units = u;
+                    Variant += $" units={u}";
+                    break;
                 case "time":
                     Time = value;
                     break;
@@ -81,6 +92,10 @@ public static class Bench
                 case "visuals-every-step":
                     GridView.VisualsPerFrame = false;
                     Variant += " visuals-every-step";
+                    break;
+                case "old-targeting":
+                    TargetBook.Off = true;
+                    Variant += " old-targeting";
                     break;
                 case "old-parking":
                     VehicleBody.OldParking = true;

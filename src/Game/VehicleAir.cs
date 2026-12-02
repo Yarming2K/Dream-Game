@@ -876,6 +876,23 @@ void fragment() {
         _pilotRetarget = 1.5f;
         VehicleBody best = null;
         float bestD = 4000f;
+        if (!TargetBook.Off)
+        {
+            // Nearest first from the shared picture (see TargetBook): the first one in sight is the one.
+            TargetBook.EnemiesNear(Faction, comW, bestD, _found);
+            foreach ((float _, TargetGrid<VehicleBody>.Entry e) in _found)
+            {
+                VehicleBody v = e.Item;
+                if (v == this || !IsInstanceValid(v) || v.Model.Blocks.Count == 0) continue;
+                if (Roe == Engagement.ReturnFire && v != LastAttacker) continue;
+                if (!WorldQuery.LineClear(this, comW, e.Pos.G(), this, v)) continue;
+                best = v;
+                break;
+            }
+
+            return _pilotTarget = best;
+        }
+
         foreach (IGridHost h in GridRegistry.Hosts)
         {
             if (h is not VehicleBody v || v == this || !IsInstanceValid(v) || v.Faction == Faction || v.Model.Blocks.Count == 0) continue;

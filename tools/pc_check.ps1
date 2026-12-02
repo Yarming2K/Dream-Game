@@ -60,11 +60,13 @@ if ($Perf) {
     $runs = $runs | Where-Object { $_[0] -in @("idle", "deck", "drill", "bigdrill") }
     # The big drill again with each comparison switch: each puts back an old way (to see what the change saved) or
     # tries a new one (to see what it would save). Shorter runs: the big drill runs at a fraction of real time.
+    $runs += ,@("bigdrill-short", "bigdrill", 40, "")
     $runs += ,@("bigdrill-old-parking", "bigdrill", 40, "--old-parking")
-    $runs += ,@("bigdrill-visuals-every-step", "bigdrill", 40, "--visuals-every-step")
+    $runs += ,@("bigdrill-old-targeting", "bigdrill", 40, "--old-targeting")
     $runs += ,@("bigdrill-30hz", "bigdrill", 40, "--physics-hz=30")
     $runs += ,@("drill-30hz", "drill", 40, "--physics-hz=30")
-    $runs += ,@("bigdrill-short", "bigdrill", 40, "")
+    # How the cost grows with the battle's size: the same mix at 50, 100, 150 and 200 machines.
+    foreach ($n in 50, 100, 150, 200) { $runs += ,@("scale-$n", "drill", 40, "--units=$n") }
     # (The moving parts' bodies moved to hang from the vehicle's body: their check, too.)
     $runs += ,@("movers", "movers", 50, "")
 }

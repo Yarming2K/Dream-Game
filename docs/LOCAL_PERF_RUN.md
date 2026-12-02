@@ -22,12 +22,13 @@ runs:
 |---|---|---|
 | bigdrill-short | (none) | The big drill as it is now, at the same length as the comparisons |
 | bigdrill-old-parking | `--old-parking` | Stopped AI tanks freezing only beyond 120 m of the camera and woken by any blast (the old way): what the new parking rules save |
-| bigdrill-visuals-every-step | `--visuals-every-step` | Machines' looks moved with every physics step again (the old way): what moving them once a frame saves |
+| bigdrill-old-targeting | `--old-targeting` | Every crew looking round the world itself again (the old way): what the shared target book saves |
 | bigdrill-30hz | `--physics-hz=30` | Being tried: 30 physics steps a second instead of 60 |
 | drill-30hz | `--physics-hz=30` | The same with 100 machines |
-| movers | (none) | The moving-parts check (the parts' physics bodies were moved in the code): its `movers.txt` lines must all say OK |
+| scale-50, scale-100, scale-150, scale-200 | `--units=N` | The same mix of machines at four sizes: how the cost grows with the battle. Put these four in a table (FPS, the average frame's parts, and the game's systems) |
+| movers | (none) | The moving-parts check: its `movers.txt` lines must all say OK |
 
-All of it takes about 30 to 40 minutes (the drills run slower than real time; the script waits). The trace (step 2)
+All of it takes about 45 to 60 minutes (the drills run slower than real time; the script waits). The trace (step 2)
 is wanted again: the cloud Claude reads it alongside the numbers.
 
 ## 2. A trace of the big drill (try it; skip it if it won't work)

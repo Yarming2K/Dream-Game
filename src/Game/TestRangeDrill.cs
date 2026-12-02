@@ -96,6 +96,21 @@ public partial class TestRange
         // Land: rows of tanks across the firing lane, facing each other a few hundred meters apart.
         string[] land = { "Warden", "Warden", "Jackal", "Warden", "Bulwark", "Jackal", "Warden", "Skyguard" };
         int rows = big ? 5 : 3, perRow = big ? 14 : 12;
+        int boats = big ? 10 : 5, planes = big ? 10 : 4, helis = big ? 4 : 2;
+        bool battleships = big;
+        if (Bench.Units > 0)
+        {
+            // A benchmark asking for a battle of a set size: the same mix at every size (see Bench.Units).
+            int side = Bench.Units / 2;
+            battleships = Bench.Units >= 150;
+            planes = Mathf.Max(1, Mathf.RoundToInt(side * 0.1f));
+            helis = Mathf.Max(1, Mathf.RoundToInt(side * 0.04f));
+            boats = Mathf.Max(1, Mathf.RoundToInt(side * 0.1f) - (battleships ? 1 : 0));
+            int tanks = Mathf.Max(1, side - planes - helis - boats - (battleships ? 1 : 0));
+            rows = Mathf.Max(1, Mathf.CeilToInt(tanks / 14f));
+            perRow = Mathf.CeilToInt(tanks / (float)rows);
+        }
+
         float step = big ? 7f : 8f;
         for (int side = 0; side < 2; side++)
         {
@@ -110,17 +125,15 @@ public partial class TestRange
             }
 
             // At sea: patrol boats east of the island, and in the big drill a battleship further out.
-            int boats = big ? 10 : 5;
             for (int i = 0; i < boats; i++)
             {
                 Vector3 at = side == 0 ? new Vector3(250f + (i % 5) * 30f, 0, 140f + (i / 5) * 40f) : new Vector3(330f + (i % 5) * 30f, 0, -320f - (i / 5) * 40f);
                 _drillQueue.Enqueue(("Corsair", side, at, side == 0 ? 0f : 180f));
             }
 
-            if (big) _drillQueue.Enqueue(("Colossus", side, side == 0 ? new Vector3(620f, 0, 420f) : new Vector3(760f, 0, -620f), side == 0 ? 0f : 180f));
+            if (battleships) _drillQueue.Enqueue(("Colossus", side, side == 0 ? new Vector3(620f, 0, 420f) : new Vector3(760f, 0, -620f), side == 0 ? 0f : 180f));
 
             // In the air: planes circling over the battle, helicopters hanging back over their own lines.
-            int planes = big ? 10 : 4, helis = big ? 4 : 2;
             for (int i = 0; i < planes; i++)
                 _drillQueue.Enqueue(("Kestrel", side, new Vector3(side == 0 ? -300f : 300f, 140f + i * 12f, i * 60f - planes * 30f), side == 0 ? 90f : -90f));
             for (int i = 0; i < helis; i++)

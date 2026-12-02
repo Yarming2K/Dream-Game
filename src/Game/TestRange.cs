@@ -264,6 +264,7 @@ public partial class TestRange : Node3D
     {
         GameInput.ApplyDesign(null);
         ContactBooks.Clear();
+        TargetBook.Clear();
         WorldQuery.Reset();
         CommandLog.Posted -= OnReport;
     }

@@ -18,7 +18,8 @@ public static class Spotting
 
     private static readonly Dictionary<(int faction, VehicleBody seen), double> Seen = new();
     private static readonly List<VehicleBody> All = new();
-    private static readonly List<IGridHost> Near = new();
+    private static readonly List<(float Dist, TargetGrid<VehicleBody>.Entry Entry)> Eyes = new();
+    private static readonly HashSet<int> _looked = new();
     private static int _cursor;
     private static ulong _frame;
 
@@ -51,19 +52,20 @@ public static class Spotting
             VehicleBody target = All[_cursor];
             if (!GodotObject.IsInstanceValid(target)) continue;
             Vector3 tp = target.GlobalPosition + Vector3.Up * 2f;
-            Near.Clear();
-            WorldQuery.HostsNear(tp, 6000f, Near);
-            var looked = new HashSet<int>();
+            // The machines that might see it, nearest first, from the shared picture (see TargetBook).
+            TargetBook.EnemiesNear(target.Faction, tp, 6000f, Eyes);
+            _looked.Clear();
             int rays = 0;
-            foreach (IGridHost h in Near)
+            foreach ((float _, TargetGrid<VehicleBody>.Entry e) in Eyes)
             {
-                if (h is not VehicleBody eye || eye.Faction == target.Faction || looked.Contains(eye.Faction) || !eye.CrewAboardAny) continue;
-                Vector3 ep = eye.GlobalPosition + Vector3.Up * 3f;
+                VehicleBody eye = e.Item;
+                if (!GodotObject.IsInstanceValid(eye) || _looked.Contains(eye.Faction) || !eye.CrewAboardAny) continue;
+                Vector3 ep = e.Pos.G() + Vector3.Up * 3f;
                 // (A stealthy aircraft is seen from much closer; see Stealth.)
                 if (ep.DistanceTo(tp) > Stealth.SpotRangeM(eye.SightM, target.Analysis.Signature) || rays++ >= 6) continue;
                 if (WorldQuery.ThroughSmoke(ep, tp) || WorldQuery.GroundRay(null, ep, tp, out _, out _)) continue;
                 Seen[(eye.Faction, target)] = now;
-                looked.Add(eye.Faction);
+                _looked.Add(eye.Faction);
             }
         }
 

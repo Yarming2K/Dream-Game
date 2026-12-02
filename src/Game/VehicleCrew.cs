@@ -487,6 +487,7 @@ public partial class VehicleBody
 
     private readonly List<IGridHost> _candidates = new();
     private readonly List<(float d, VehicleBody v, Vector3 p)> _sorted = new();
+    private readonly List<(float Dist, TargetGrid<VehicleBody>.Entry Entry)> _found = new();
 
     private void PickAiTarget()
     {
@@ -515,20 +516,36 @@ public partial class VehicleBody
                                (g.Stats.CaliberMm >= 150f || g.Info.BreechDef.Breech.Rail || g.Info.BreechDef.Breech.Rocket))
             ? 3000f
             : Mathf.Max(800f, Guns.Where(g => g.Alive).Select(g => g.Stats.BeamRangeM * 1.3f).DefaultIfEmpty(0).Max());
-        _candidates.Clear();
-        WorldQuery.HostsNear(eye, Mathf.Max(flak ? skyReach : 0f, reach), _candidates);
         _sorted.Clear();
         // Rules of engagement: returning fire only, the gunners look at what's shooting at them and
         // what they were told to attack.
         bool returnOnly = Roe == Engagement.ReturnFire;
         VehicleBody attacker = UnderFire ? LastAttacker : null;
         VehicleBody ordered = Order == OrderKind.Attack && OrderTarget != null && IsInstanceValid(OrderTarget) ? OrderTarget : null;
-        foreach (IGridHost h in _candidates)
+        float look = Mathf.Max(flak ? skyReach : 0f, reach);
+        if (TargetBook.Off)
         {
-            if (h is not VehicleBody v || v == this || v.Faction == Faction || v.Model.Blocks.Count == 0) continue;
-            if (returnOnly && v != attacker && v != ordered) continue;
-            Vector3 p = v.GlobalTransform * v.CenterOfMass;
-            _sorted.Add((eye.DistanceTo(p), v, p));
+            _candidates.Clear();
+            WorldQuery.HostsNear(eye, look, _candidates);
+            foreach (IGridHost h in _candidates)
+            {
+                if (h is not VehicleBody v || v == this || v.Faction == Faction || v.Model.Blocks.Count == 0) continue;
+                if (returnOnly && v != attacker && v != ordered) continue;
+                Vector3 p = v.GlobalTransform * v.CenterOfMass;
+                _sorted.Add((eye.DistanceTo(p), v, p));
+            }
+        }
+        else
+        {
+            // From the shared picture of where everything is (see TargetBook): no asking the engine where each one is.
+            TargetBook.EnemiesNear(Faction, eye, look, _found);
+            foreach ((float d, TargetGrid<VehicleBody>.Entry e) in _found)
+            {
+                VehicleBody v = e.Item;
+                if (v == this || !IsInstanceValid(v) || v.Model.Blocks.Count == 0) continue;
+                if (returnOnly && v != attacker && v != ordered) continue;
+                _sorted.Add((d, v, e.Pos.G()));
+            }
         }
 
         _sorted.Sort((a, b) => a.d.CompareTo(b.d));
