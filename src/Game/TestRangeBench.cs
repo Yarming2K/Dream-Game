@@ -75,6 +75,9 @@ public partial class TestRange
             if (Bench.Scene == "bigdrill") ToggleDrill();
         }
 
+        VehicleBody.ReducedLog.Reset();
+        if (Bench.Scene == "glide") SetupGlide();
+
         if (Bench.Scene == "jet" && Mounted) _mount.SetAirThrottle(0.9f);
 
         if (Bench.Scene == "movers")
@@ -218,7 +221,7 @@ public partial class TestRange
                 _yaw += dt * Mathf.Tau / Mathf.Max(Bench.Seconds - BenchWarmup, 5f);
                 _pitch = -0.38f;
                 break;
-            case "drill" or "bigdrill" or "idle":
+            case "drill" or "bigdrill" or "idle" or "glide":
                 _yaw += dt * 0.08f;
                 _pitch = -0.12f;
                 break;
@@ -382,6 +385,7 @@ public partial class TestRange
     private void BenchFinish()
     {
         _benchDone = true;
+        if (VehicleBody.ReducedTier) NoteReduced();
         File.WriteAllText(Path.Combine(_benchDir, "bench.csv"), _benchCsv.ToString());
         var s = new StringBuilder();
         s.AppendLine($"Scene: {Bench.Scene}, {Bench.Seconds:0} s, window {GetWindow().Size.X}x{GetWindow().Size.Y}" +

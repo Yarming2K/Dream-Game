@@ -18,8 +18,32 @@ public partial class VehicleBody
     /// <summary>Whether the reduced tier is on (--reduced-tier).</summary>
     public static bool ReducedTier;
 
-    /// <summary>Reduced beyond this far from the camera; back to full physics within the second (so it doesn't flicker).</summary>
-    public const float ReduceBeyondM = 300f, RestoreWithinM = 250f;
+    /// <summary>
+    /// Reduced beyond this far from the camera; back to full physics within the second (so it doesn't flicker). At 150 m a
+    /// tank's suspension rocking by a hand's breadth is under a pixel on screen. (First 300 m: but in the battle drill
+    /// everything is within about 280 m of the camera, so almost nothing would have glided.)
+    /// </summary>
+    public const float ReduceBeyondM = 150f, RestoreWithinM = 120f;
+
+    /// <summary>What the reduced tier did since the last <see cref="Reset"/>, for the speed runs and the glide check.</summary>
+    public static class ReducedLog
+    {
+        public static int Entered, BackNear, BackShove, BackGround, BackOther;
+        public static double Metres;
+        public static float RideMin = float.MaxValue, RideMax, LongestStuck;
+
+        /// <summary>In the second after going back to full physics as the camera came near: the fastest it moved up or
+        /// down (m/s), rocked (radians a second), and how far its height off the ground ended up from where it glided.</summary>
+        public static float SettleUpDown, SettleRock, SettleHeight;
+
+        public static void Reset()
+        {
+            Entered = BackNear = BackShove = BackGround = BackOther = 0;
+            Metres = 0;
+            RideMin = float.MaxValue;
+            RideMax = LongestStuck = SettleUpDown = SettleRock = SettleHeight = 0;
+        }
+    }
 
     /// <summary>How many machines are running reduced right now (for the F3 readout and the speed runs).</summary>
     public static int ReducedNow;
@@ -34,7 +58,7 @@ public partial class VehicleBody
     public Vector3 Velocity => Reduced ? _kinVel : LinearVelocity;
 
     private Vector3 _kinVel;
-    private float _kinSpeed, _rideHeight, _lookAheadT, _noReduceT;
+    private float _kinSpeed, _rideHeight, _lookAheadT, _noReduceT, _settleT, _stuckT;
     private bool _blockedAhead;
     private PhysicsRayQueryParameters3D _aheadQuery;
 
@@ -49,13 +73,21 @@ public partial class VehicleBody
     private bool ReducedTick(float dt, bool playerDrives)
     {
         if (_noReduceT > 0) _noReduceT -= dt;
+        if (_settleT > 0) WatchSettling(dt);
         if (!ReducedTier && !Reduced) return false;
         float d2 = GlobalPosition.DistanceSquaredTo(WorldQuery.Viewer);
         if (Reduced)
         {
             if (!MayReduce(playerDrives) || d2 < RestoreWithinM * RestoreWithinM)
             {
+                bool near = MayReduce(playerDrives);
                 Restore();
+                if (near)
+                {
+                    ReducedLog.BackNear++;
+                    _settleT = 1f;
+                }
+                else ReducedLog.BackOther++;
                 return false;
             }
 
@@ -79,6 +111,10 @@ public partial class VehicleBody
         Freeze = true;
         Reduced = true;
         ReducedNow++;
+        ReducedLog.Entered++;
+        ReducedLog.RideMin = Mathf.Min(ReducedLog.RideMin, _rideHeight);
+        ReducedLog.RideMax = Mathf.Max(ReducedLog.RideMax, _rideHeight);
+        _stuckT = 0;
         Glide(dt);
         return Reduced;
     }
@@ -108,7 +144,9 @@ public partial class VehicleBody
             _lookAheadT = 0.25f;
             Vector3 flat = -xf.Basis.Z;
             flat.Y = 0;
-            _blockedAhead = _kinSpeed > 0.2f && flat.LengthSquared() > 1e-4f && SomethingAhead(xf.Origin, flat.Normalized(), Mathf.Abs(_kinSpeed) + 3f);
+            float len = Mathf.Abs(_kinSpeed) + 3f;
+            _blockedAhead = _kinSpeed > 0.2f && flat.LengthSquared() > 1e-4f &&
+                            (MachineInPath(xf.Origin, flat.Normalized(), len) || SomethingAhead(xf.Origin, flat.Normalized(), len));
         }
 
         var input = new GroundGlide.Input
@@ -121,12 +159,17 @@ public partial class VehicleBody
             // Water or ground too steep ahead: leave it to the full physics for a while.
             _noReduceT = 5f;
             Restore();
+            ReducedLog.BackGround++;
             return;
         }
 
         Vector3 to = state.Pos.G(), u = up.G(), back = -along.G();
         _kinSpeed = state.Speed;
         _kinVel = (to - xf.Origin) / Mathf.Max(dt, 1e-4f);
+        ReducedLog.Metres += (to - xf.Origin).Length();
+        // Wanting to go but held up (something in the way): how long, for the glide check.
+        _stuckT = CanDrive && !Braking && Throttle > 0.01f && _kinSpeed < 0.05f ? _stuckT + dt : 0f;
+        ReducedLog.LongestStuck = Mathf.Max(ReducedLog.LongestStuck, _stuckT);
         SpeedKmh = _kinSpeed * 3.6f;
         // Standing still (stopped to shoot, mostly): left where it is, costing the physics engine nothing.
         if (_kinSpeed == 0 && (!CanDrive || Mathf.Abs(Steer) < 1e-3f) && Mathf.Abs(to.Y - xf.Origin.Y) < 0.01f)
@@ -139,6 +182,47 @@ public partial class VehicleBody
     }
 
     private System.Func<float, float, float> _groundAt;
+
+    private static readonly System.Collections.Generic.List<IGridHost> NearHosts = new();
+
+    /// <summary>
+    /// Another machine in its path within the next stretch: ahead of it, within its track's width. (A ray straight
+    /// ahead misses one closing in from the side where two columns merge: the first glide check had gliding tanks
+    /// driving into each other there.) Two gliding tanks in each other's path, meeting side on, would both wait for
+    /// ever, so the one that came into the world first goes on.
+    /// </summary>
+    private bool MachineInPath(Vector3 at, Vector3 fwd, float len)
+    {
+        NearHosts.Clear();
+        WorldQuery.HostsNear(at + fwd * len * 0.5f, len * 0.5f + Radius * 2f, NearHosts);
+        foreach (IGridHost h in NearHosts)
+        {
+            if (h == this || h.Body is not Node3D b || !IsInstanceValid(b) || h.Model.Blocks.Count == 0) continue;
+            float reach = (Radius + h.Radius) * 0.5f;
+            if (!InPath(at, fwd, b.GlobalPosition, len + reach, reach * 0.9f)) continue;
+            if (h is VehicleBody o && o.Reduced)
+            {
+                Vector3 ofwd = -o.GlobalBasis.Z;
+                ofwd.Y = 0;
+                if (ofwd.LengthSquared() > 1e-4f && InPath(o.GlobalPosition, ofwd.Normalized(), at, len + reach, reach * 0.9f) &&
+                    GetInstanceId() < o.GetInstanceId())
+                    continue;
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether a point lies ahead of <paramref name="from"/> along <paramref name="fwd"/>, within a length and a half-width.</summary>
+    private static bool InPath(Vector3 from, Vector3 fwd, Vector3 point, float len, float halfWidth)
+    {
+        Vector3 to = point - from;
+        to.Y = 0;
+        float along = to.Dot(fwd);
+        return along > 0 && along < len && Mathf.Abs(to.Dot(fwd.Cross(Vector3.Up))) < halfWidth;
+    }
 
     /// <summary>Whether a ray ahead at hull height meets anything that isn't the ground.</summary>
     private bool SomethingAhead(Vector3 at, Vector3 fwd, float len)
@@ -160,6 +244,18 @@ public partial class VehicleBody
         if (!Reduced || impulse / Mathf.Max(Mass, 1f) < 1.5f) return;
         _noReduceT = 4f;
         Restore();
+        ReducedLog.BackShove++;
+    }
+
+    /// <summary>The second after going back to full physics near the camera: how much it bounced and settled.</summary>
+    private void WatchSettling(float dt)
+    {
+        _settleT -= dt;
+        ReducedLog.SettleUpDown = Mathf.Max(ReducedLog.SettleUpDown, Mathf.Abs(LinearVelocity.Y - _kinVel.Y));
+        ReducedLog.SettleRock = Mathf.Max(ReducedLog.SettleRock, AngularVelocity.Length());
+        if (_settleT > 0 || WorldQuery.Ground == null) return;
+        Vector3 at = GlobalPosition;
+        ReducedLog.SettleHeight = Mathf.Max(ReducedLog.SettleHeight, Mathf.Abs(at.Y - WorldQuery.Ground.HeightAt(at.X, at.Z) - _rideHeight));
     }
 
     /// <summary>Leaves the reduced tier on the way out of the world (so the count stays right).</summary>

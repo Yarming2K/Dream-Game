@@ -21,6 +21,8 @@ namespace DreamGame.Game;
 /// <item>movers: the Mule works each moving part in turn (see <c>TestRange.BenchDrive</c>), drives in circles with its crane raised and turned, then
 /// lowers its tailgate standing still; movers.txt says whether each part got where it should, how far the moving
 /// sections' bodies strayed from where they're drawn, and whether the lowered tailgate lifted the truck.</item>
+/// <item>glide: forty AI tanks lap a racetrack along the airstrip, near the camera at one end and far at the other
+/// (see TestRangeGlide): with --reduced-tier, the check of distant tanks gliding.</item>
 /// </list>
 /// </summary>
 public static class Bench
@@ -45,7 +47,7 @@ public static class Bench
 
     public static bool Active => Scene != null;
 
-    public static readonly string[] Scenes = { "idle", "deck", "jet", "drill", "bigdrill", "look", "village", "movers" };
+    public static readonly string[] Scenes = { "idle", "deck", "jet", "drill", "bigdrill", "look", "village", "movers", "glide" };
 
     public static void Parse(string[] args)
     {

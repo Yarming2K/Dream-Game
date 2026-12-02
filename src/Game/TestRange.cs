@@ -1079,6 +1079,7 @@ public partial class TestRange : Node3D
             WorldGround.PlayerAt = _me != null && _me.Alive && !Mounted ? _me.GlobalPosition : null;
         }
         DrillTick();
+        if (Bench.Scene == "glide") GlideTick(dt);
         UpdateUnderwater(active);
         active.HOffset = n1 * 0.35f * shake;
         active.VOffset = n2 * 0.35f * shake;

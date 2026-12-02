@@ -68,6 +68,10 @@ if ($Perf) {
     # Being tried: AI tanks far from the camera glide along the ground instead of being simulated (the reduced tier).
     $runs += ,@("bigdrill-reduced", "bigdrill", 40, "--reduced-tier")
     $runs += ,@("drill-reduced", "drill", 40, "--reduced-tier")
+    # Forty tanks always on the move along the airstrip, near the camera and far: without and with the reduced tier
+    # (the second run's summary also checks what the gliding tanks did).
+    $runs += ,@("glide", "glide", 40, "")
+    $runs += ,@("glide-reduced", "glide", 40, "--reduced-tier")
     # How the cost grows with the battle's size: the same mix at 50, 100, 150 and 200 machines.
     foreach ($n in 50, 100, 150, 200) { $runs += ,@("scale-$n", "drill", 40, "--units=$n") }
     # (The moving parts' bodies moved to hang from the vehicle's body: their check, too.)
