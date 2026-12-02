@@ -76,6 +76,7 @@ public partial class TestRange
         }
 
         VehicleBody.ReducedLog.Reset();
+        if (Bench.ShowPerf && _perf != null && !_perf.Visible) _perf.Toggle();
         if (Bench.Scene == "glide") SetupGlide();
 
         if (Bench.Scene == "jet" && Mounted) _mount.SetAirThrottle(0.9f);

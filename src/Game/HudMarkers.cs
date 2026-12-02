@@ -436,8 +436,9 @@ public partial class HudMarkers : Control
     {
         Font font = GlassStyle.Label;
         int px = Mathf.RoundToInt(size * _s);
-        float width = align == HorizontalAlignment.Center ? 400f * _s : -1f;
-        Vector2 pos = align == HorizontalAlignment.Center ? at - new Vector2(width * 0.5f, 0) : at;
+        // Centred text is centred on the point, right-aligned text ends at it.
+        float width = align is HorizontalAlignment.Center or HorizontalAlignment.Right ? 400f * _s : -1f;
+        Vector2 pos = align == HorizontalAlignment.Center ? at - new Vector2(width * 0.5f, 0) : align == HorizontalAlignment.Right ? at - new Vector2(width, 0) : at;
         DrawStringOutline(font, pos, text, align, width, px, Mathf.Max(2, Mathf.RoundToInt(4 * _s)), new Color(0, 0, 0, 0.6f));
         DrawString(font, pos, text, align, width, px, c);
     }
@@ -473,13 +474,10 @@ public partial class HudMarkers : Control
         DrawColoredPolygon(new[] { p + d * 13f * _s, p - d * 8f * _s + n * 9f * _s, p - d * 3f * _s, p - d * 8f * _s - n * 9f * _s }, new Color(c, 0.9f));
         Vector2 at = p - d * 26f * _s;
         HorizontalAlignment align = d.X > 0.3f ? HorizontalAlignment.Right : d.X < -0.3f ? HorizontalAlignment.Left : HorizontalAlignment.Center;
-        Vector2 shift = align == HorizontalAlignment.Right ? new Vector2(-400f * _s, 0) : Vector2.Zero;
+        // (On the right edge the name ends just short of the chevron. It used to start 400 px to its left, so on a wide
+        // screen it floated a third of the way across, over whatever was there: seen in the first cloud screenshots.)
         for (int i = 0; i < 2 && i < m.Lines.Length; i++)
-        {
-            Vector2 line = at + shift + new Vector2(0, i * 16f * _s - 6f * _s);
-            if (align == HorizontalAlignment.Right) Text(line, m.Lines[i], 12, c, HorizontalAlignment.Left);
-            else Text(at + new Vector2(0, i * 16f * _s - 6f * _s), m.Lines[i], 12, c, align);
-        }
+            Text(at + new Vector2(0, i * 16f * _s - 6f * _s), m.Lines[i], 12, c, align);
     }
 
     /// <summary>Locking on: four chevrons close in and turn; locked, the box closes into a solid square with a diamond.</summary>

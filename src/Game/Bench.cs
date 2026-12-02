@@ -45,6 +45,9 @@ public static class Bench
     /// </summary>
     public static int Units;
 
+    /// <summary>Open the F3 readout from the start (--f3), so it's in the screenshots (and with --reduced-tier, the gliding tanks' diamonds).</summary>
+    public static bool ShowPerf;
+
     public static bool Active => Scene != null;
 
     public static readonly string[] Scenes = { "idle", "deck", "jet", "drill", "bigdrill", "look", "village", "movers", "glide" };
@@ -68,6 +71,9 @@ public static class Bench
                     break;
                 case "fullres":
                     FullRes = true;
+                    break;
+                case "f3":
+                    ShowPerf = true;
                     break;
                 case "design":
                     DesignName = value;
