@@ -601,6 +601,7 @@ public partial class VehicleBody : RigidBody3D, IGridHost
     /// </summary>
     public void Shoved(float impulse)
     {
+        LastShoveDv = impulse / Mathf.Max(Mass, 1f);
         ShovedWhileReduced(impulse);
         if (!Parked) return;
         if (OldParking || impulse / Mathf.Max(Mass, 1f) > 0.5f) Unpark();

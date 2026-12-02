@@ -95,28 +95,57 @@ public partial class TestRange
             _glideMostOverlapping = Mathf.Max(_glideMostOverlapping, overlapping);
         }
 
-        // Big blasts beside gliding tanks: each should go back to full physics, be thrown, and lose blocks.
+        // Big blasts beside gliding tanks (each a fresh one, whole): one that shoves it hard (over 1.5 m/s) should put it
+        // back on full physics; a smaller one leaves it gliding. Either way it should lose blocks. Looked at again a
+        // second later, once the physics has moved it.
         int second = (int)_benchT;
         if (_glideBlastAt.Remove(second) && Combat.Instance != null)
         {
-            VehicleBody t = _glide.Select(g => g.v).Where(v => IsInstanceValid(v) && v.Reduced)
+            VehicleBody t = _glide.Select(g => g.v).Where(v => IsInstanceValid(v) && v.Reduced && !_glideBlasted.Contains(v) && v.Model.Blocks.Count >= _glideFull)
                 .OrderByDescending(v => v.GlobalPosition.DistanceTo(WorldQuery.Viewer)).FirstOrDefault();
-            if (t == null)
+            if (t == null) _glideBlasts.Add($"  Blast at {second} s: no whole tank was gliding then.");
+            else
             {
-                _glideBlasts.Add($"  Blast at {second} s: no tank was gliding then.");
-                return;
+                _glideBlasted.Add(t);
+                int blocks = t.Model.Blocks.Count;
+                t.LastShoveDv = 0;
+                Vector3 side = t.GlobalBasis.X.Normalized();
+                // (Big enough to shove a tank, not to wreck it: the first check used 12000 and destroyed each outright.)
+                Combat.Instance.Explode(t.GlobalPosition + side * 5f + Vector3.Up, 5f, 5000f, false, "Glide check blast");
+                _glideAfter.Add((t, second, blocks, t.GlobalPosition.DistanceTo(WorldQuery.Viewer), t.LastShoveDv, 1f));
+            }
+        }
+
+        for (int i = _glideAfter.Count - 1; i >= 0; i--)
+        {
+            (VehicleBody t, int at, int blocks, float dist, float shove, float wait) = _glideAfter[i];
+            wait -= dt;
+            if (wait > 0)
+            {
+                _glideAfter[i] = (t, at, blocks, dist, shove, wait);
+                continue;
             }
 
-            int blocks = t.Model.Blocks.Count;
-            Vector3 side = t.GlobalBasis.X.Normalized();
-            // (Big enough to shove a tank hard, not to wreck it: the first check used 12000 and destroyed each outright.)
-            Combat.Instance.Explode(t.GlobalPosition + side * 5f + Vector3.Up, 5f, 5000f, false, "Glide check blast");
+            _glideAfter.RemoveAt(i);
+            if (!IsInstanceValid(t))
+            {
+                _glideBlasts.Add($"  Blast at {at} s: the tank was destroyed outright.");
+                continue;
+            }
+
+            bool hard = shove >= 1.5f, ok = hard ? !t.Reduced : t.Reduced;
             int lost = blocks - t.Model.Blocks.Count;
-            _glideBlasts.Add($"  Blast at {second} s beside a gliding tank {t.GlobalPosition.DistanceTo(WorldQuery.Viewer):0} m away: " +
-                             $"{(t.Reduced ? "STILL GLIDING (CHECK)" : "back on full physics")}, thrown at {t.LinearVelocity.Length():0.0} m/s, lost {lost} of {blocks} blocks " +
-                             (lost > 0 ? "OK" : "(CHECK: no damage)"));
+            _glideBlasts.Add($"  Blast at {at} s beside a gliding tank {dist:0} m away: shoved {shove:0.0} m/s, a second later " +
+                             $"{(t.Reduced ? "still gliding" : "on full physics")} {(ok ? "OK" : "(CHECK)")} at {t.Velocity.Length() * 3.6f:0} km/h, " +
+                             $"lost {lost} of {blocks} blocks {(lost > 0 ? "OK" : "(CHECK: no damage)")}");
         }
     }
+
+    private readonly HashSet<VehicleBody> _glideBlasted = new();
+    private readonly List<(VehicleBody t, int at, int blocks, float dist, float shove, float wait)> _glideAfter = new();
+
+    /// <summary>A Warden's blocks when whole (a blast picks a whole tank).</summary>
+    private int _glideFull => (int)(DrillDesign("Warden", 0).Blocks.Count * 0.95f);
 
     /// <summary>What the gliding tanks did, for the summary of any run with the reduced tier on.</summary>
     private void NoteReduced()

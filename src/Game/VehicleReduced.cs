@@ -57,6 +57,9 @@ public partial class VehicleBody
     /// </summary>
     public Vector3 Velocity => Reduced ? _kinVel : LinearVelocity;
 
+    /// <summary>How hard the last blast shoved it (the speed it would give it, m/s), for the glide check.</summary>
+    public float LastShoveDv { get; set; }
+
     private Vector3 _kinVel;
     private float _kinSpeed, _rideHeight, _lookAheadT, _noReduceT, _settleT, _stuckT;
     private bool _blockedAhead;
