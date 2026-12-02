@@ -22,6 +22,14 @@ public partial class TestRange
     private float _glideCheckT;
     private int _glideMostOverlapping;
     private string _glideOverlapSeen;
+    private readonly List<float> _glideSpeedReduced = new(), _glideSpeedFull = new();
+
+    /// <summary>The glide scene's own lines (with or without the reduced tier): how fast the tanks went.</summary>
+    private void NoteGlide()
+    {
+        string Avg(List<float> l) => l.Count == 0 ? "–" : $"{l.Average():0} km/h (stopped {100f * l.Count(k => k < 1f) / l.Count:0}% of the time)";
+        _benchNotes.Add($"Glide scene: the tanks' speed, sampled each second: on full physics {Avg(_glideSpeedFull)}, gliding {Avg(_glideSpeedReduced)}.");
+    }
 
     private const float GlideLaneS = -12f, GlideLaneN = 7f, GlideEnd = 180f;
 
@@ -93,6 +101,15 @@ public partial class TestRange
                                     $"going {gliding[a].Velocity.Length() * 3.6f:0} and {gliding[b].Velocity.Length() * 3.6f:0} km/h";
             }
             _glideMostOverlapping = Mathf.Max(_glideMostOverlapping, overlapping);
+            // How fast the tanks go, gliding and on full physics (after the first seconds, once they're all moving).
+            if (_benchT > 8f)
+                foreach ((VehicleBody v, _) in _glide)
+                    if (IsInstanceValid(v) && v.CanDrive)
+                    {
+                        float kmh = v.Velocity.Length() * 3.6f;
+                        if (v.Reduced) _glideSpeedReduced.Add(kmh);
+                        else _glideSpeedFull.Add(kmh);
+                    }
         }
 
         // Big blasts beside gliding tanks (each a fresh one, whole): one that shoves it hard (over 1.5 m/s) should put it

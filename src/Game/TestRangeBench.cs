@@ -385,6 +385,7 @@ public partial class TestRange
     private void BenchFinish()
     {
         _benchDone = true;
+        if (Bench.Scene == "glide") NoteGlide();
         if (VehicleBody.ReducedTier) NoteReduced();
         File.WriteAllText(Path.Combine(_benchDir, "bench.csv"), _benchCsv.ToString());
         var s = new StringBuilder();

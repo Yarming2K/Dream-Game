@@ -122,9 +122,20 @@ public partial class FrameClock : Node
     private static void PreDraw()
     {
         long t = Stopwatch.GetTimestamp();
-        if (_upkeepFrom != 0) _now.Upkeep += Ms(t - _upkeepFrom);
-        _upkeepFrom = 0;
+        CloseUpkeep(t);
         _drawFrom = t;
+    }
+
+    /// <summary>
+    /// Upkeep ends where the renderer starts, or, when it doesn't draw (a minimised window, or no screen at all), at the
+    /// next physics step or frame. (Left open until the next frame, it counted that frame's physics steps a second
+    /// time: found running the game without a screen in the cloud.)
+    /// </summary>
+    private static void CloseUpkeep(long t)
+    {
+        if (_upkeepFrom == 0) return;
+        _now.Upkeep += Ms(t - _upkeepFrom);
+        _upkeepFrom = 0;
     }
 
     private static void PostDraw()
@@ -148,6 +159,7 @@ public partial class FrameClock : Node
         long t = Stopwatch.GetTimestamp();
         Epoch++;
         CloseBetween(t);
+        CloseUpkeep(t);
         CloseEngine(t);
         StepStart = t;
     }
@@ -158,9 +170,7 @@ public partial class FrameClock : Node
         Epoch++;
         CloseBetween(t);
         CloseEngine(t);
-        // (If the renderer skipped a frame, the time from the queued work on counts as upkeep.)
-        if (_upkeepFrom != 0) _now.Upkeep += Ms(t - _upkeepFrom);
-        _upkeepFrom = 0;
+        CloseUpkeep(t);
         // The frame that just ended: its drawing (the renderer's timers are for the last frame it drew).
         _now.DrawCpu = RenderingServer.ViewportGetMeasuredRenderTimeCpu(_viewport) + RenderingServer.GetFrameSetupTimeCpu();
         _now.DrawGpu = RenderingServer.ViewportGetMeasuredRenderTimeGpu(_viewport);
