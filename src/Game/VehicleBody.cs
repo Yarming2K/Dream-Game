@@ -397,9 +397,12 @@ public partial class VehicleBody : RigidBody3D, IGridHost
         foreach (TurretRt t in Turrets)
         {
             t.Lead = Guns.FirstOrDefault(g => g.Alive && g.Info.Section == t.Section);
-            float turretMass = Model.Instances
-                .Where(b => b.Section == t.Section || Model.Sections[b.Section].Parent == t.Section)
-                .Sum(b => b.Def.MassKg);
+            // (From the grid's running totals per section: adding up every block of the ship for each turret, after
+            // every hit, was a third of the battleship's 50 ms refresh.)
+            float turretMass = Model.SectionMassKg(t.Section);
+            foreach (Section sec in Model.Sections)
+                if (sec.Parent == t.Section)
+                    turretMass += Model.SectionMassKg(sec.Id);
             t.SpeedRad = Mathf.DegToRad(Mobility.TraverseDegPerSec(turretMass));
         }
 

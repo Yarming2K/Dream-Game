@@ -234,10 +234,21 @@ public static class Hydro
             compartmentAt = cell => map.TryGetValue(cell, out Compartment found) ? found : null;
         }
 
-        // Union-find over: the sea (0), each compartment (1..n), and each hole.
         var holes = new List<Int3>();
         foreach ((Int3 cell, BlockDef d) in design)
             if (d.Watertight && !watertightNow(cell)) holes.Add(cell);
+        UpdateBreaches(comps, design, holes, compartmentAt);
+    }
+
+    /// <summary>
+    /// The same, given the holes (the design's watertight cells that are gone), for a ship that keeps track of them as
+    /// blocks come and go rather than looking over its whole design after every hit.
+    /// </summary>
+    public static void UpdateBreaches(List<Compartment> comps, IReadOnlyDictionary<Int3, BlockDef> design,
+        IReadOnlyList<Int3> holes, Func<Int3, Compartment> compartmentAt)
+    {
+        if (comps.Count == 0) return;
+        // Union-find over: the sea (0), each compartment (1..n), and each hole.
         var holeIndex = new Dictionary<Int3, int>(holes.Count);
         for (int i = 0; i < holes.Count; i++) holeIndex[holes[i]] = comps.Count + 1 + i;
         var compIndex = new Dictionary<Compartment, int>(comps.Count);

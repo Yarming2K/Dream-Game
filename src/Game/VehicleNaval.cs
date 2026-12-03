@@ -98,9 +98,71 @@ public partial class VehicleBody
         _hullK = 0.5f * Hydro.WaterDensity * (0.2f * _beamM * draft + 0.004f * _lengthM * (_beamM + 2f * draft));
         _designCells = a.Defs.Where(kv => !a.Disconnected.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
         _float = new FloatModel(Solids(), a.Compartments);
+        // The design's sea parts and engines, found once: after that only their blocks are looked at.
+        foreach (BlockInstance b in Model.Instances)
+            if (b.Def.PowerKw > 0 || b.Def.Kind is BlockKind.ShipPropeller or BlockKind.BilgePump or BlockKind.BallastValve or BlockKind.Rudder)
+                _seaParts.Add(b.Cell);
+        foreach ((Int3 cell, BlockDef d) in _designCells)
+            if (d.Watertight && !WatertightNow(cell)) _holes.Add(cell);
+        Model.Tallied += FollowBlocks;
+        _setupVersion = Model.Version;
 
         foreach (LauncherInfo t in a.TorpedoTubes)
             if (Model.Blocks.TryGetValue(t.Cell, out BlockInstance b)) Tubes.Add(new TubeRt { Info = t, Block = b });
+    }
+
+    /// <summary>
+    /// For the speed runs: whether what floats and the holes, as followed block by block, match counting them all again
+    /// (null if they do, otherwise how they differ). <paramref name="changed"/>: whether it has lost or regained any blocks.
+    /// </summary>
+    public string CheckFollowedBlocks(out bool changed)
+    {
+        changed = _float != null && Model.Version > _setupVersion;
+        if (!changed) return null;
+        var fresh = new FloatModel(Solids(), Analysis.Compartments, _float.BrickSize);
+        static float Sum(FloatModel m)
+        {
+            float t = 0;
+            foreach (FloatModel.Brick b in m.Bricks) t += b.Solid;
+            return t;
+        }
+
+        float t0 = Sum(_float), t1 = Sum(fresh);
+        int holes = 0;
+        foreach ((Int3 cell, BlockDef d) in _designCells)
+            if (d.Watertight && !WatertightNow(cell)) holes++;
+        if (Mathf.Abs(t0 - t1) > 0.01f + t1 * 1e-4f) return $"floats on {t0:0.00} m³, a recount says {t1:0.00}";
+        if (holes != _holes.Count) return $"{_holes.Count} holes, a recount finds {holes}";
+        return null;
+    }
+
+    private int _setupVersion;
+
+    /// <summary>Where the design's engines, propellers, pumps, valves and rudders are (their anchors).</summary>
+    private readonly List<Int3> _seaParts = new();
+
+    /// <summary>The design's watertight cells that are gone (kept as blocks come and go).</summary>
+    private readonly HashSet<Int3> _holes = new();
+
+    private bool _holesChanged = true;
+
+    private bool WatertightNow(Int3 c) => Model.Blocks.TryGetValue(c, out BlockInstance b) && b.Alive && b.Def.Watertight;
+
+    /// <summary>
+    /// A block came (+1) or went (-1): what floats and where the holes are follow just that change. Counting them all
+    /// again after every change was 50 ms on the battleship each time it fired a missile off a rail (its 150,000 cells,
+    /// and its whole design looked over for holes), and every hit on it that broke a block cost the same.
+    /// </summary>
+    private void FollowBlocks(BlockInstance b, int sign)
+    {
+        float v = b.Def.Displacement * Hydro.CellVolume;
+        foreach (Int3 c in b.Cells)
+        {
+            if (v > 0) _float.ChangeSolid(c, v, sign);
+            if (_designCells == null || !_designCells.TryGetValue(c, out BlockDef d) || !d.Watertight) continue;
+            bool hole = sign < 0 || !b.Def.Watertight;
+            if (hole ? _holes.Add(c) : _holes.Remove(c)) _holesChanged = true;
+        }
     }
 
     /// <summary>Every cell of block material that pushes water aside, and how much.</summary>
@@ -118,18 +180,17 @@ public partial class VehicleBody
     /// <summary>Recounts what floats and which sea parts still work (after damage or repairs).</summary>
     private void RefreshNaval()
     {
+        // (What floats is kept up to date block by block: see FollowBlocks.)
         float total = 0;
         if (_float != null)
-        {
-            _float.SetSolids(Solids());
-            foreach (FloatModel.Brick b in _float.Bricks) total += b.Solid;
-        }
+            foreach (FloatModel.Brick b in _float.Bricks)
+                total += b.Solid;
 
         int props = 0, rudders = 0, planes = 0, pumps = 0, valves = 0;
         _engines.Clear();
-        foreach (BlockInstance b in Model.Instances)
+        foreach (Int3 at in _seaParts)
         {
-            if (!b.Alive) continue;
+            if (!Model.TryGetInstance(at, out BlockInstance b) || !b.Alive) continue;
             if (b.Def.PowerKw > 0) _engines.Add(b);
             switch (b.Def.Kind)
             {
@@ -155,9 +216,11 @@ public partial class VehicleBody
         foreach (TubeRt t in Tubes)
             t.Alive = Model.Blocks.TryGetValue(t.Info.Cell, out BlockInstance tb) && tb == t.Block && tb.Alive;
 
-        if (Analysis.Compartments.Count > 0 && _designCells != null)
-            Hydro.UpdateBreaches(Analysis.Compartments, _designCells,
-                c => Model.Blocks.TryGetValue(c, out BlockInstance wb) && wb.Alive && wb.Def.Watertight, _float.CompartmentAt);
+        if (Analysis.Compartments.Count > 0 && _designCells != null && _holesChanged)
+        {
+            _holesChanged = false;
+            Hydro.UpdateBreaches(Analysis.Compartments, _designCells, _holes.ToList(), _float.CompartmentAt);
+        }
     }
 
     private int TorpedoesFor(TubeRt t)

@@ -65,7 +65,9 @@ Write `check\SPEED_RESULTS_FOR_CLOUD_CLAUDE.md` with:
 
 1. For **every** run, its whole summary block from `check\report.md`, verbatim: the FPS line, "Average frame",
    "Average per frame in the game's systems", "Counts (average)", the slowest second, the game's clock against real
-   time, the averages line and any errors.
+   time, the averages line and any errors, and (where they appear) the "AI gunners' time by design", "Slowest single
+   think by design", "Physics ray queries" and "Buoyancy and holes followed block by block" lines. A CHECK in any of
+   them matters most.
 2. The first 15 HITCH lines from the `bigdrill` log.
 3. The two trace reports verbatim (or why the trace didn't work).
 4. A line on whether the battleships in the big drill's screenshots look right, if any are in view.

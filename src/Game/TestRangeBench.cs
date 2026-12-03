@@ -395,11 +395,35 @@ public partial class TestRange
         File.WriteAllText(Path.Combine(_benchDir, "tree.txt"), s.ToString());
     }
 
+    /// <summary>
+    /// Every machine's buoyancy and holes, kept block by block as blocks come and go, against counting them all again: they
+    /// should match after a battle's worth of hits, missiles fired and repairs.
+    /// </summary>
+    private void NoteShipBookkeeping()
+    {
+        int ships = 0;
+        var wrong = new List<string>();
+        foreach (IGridHost h in GridRegistry.Hosts)
+        {
+            if (h is not VehicleBody v || !IsInstanceValid(v)) continue;
+            string why = v.CheckFollowedBlocks(out bool changed);
+            if (!changed) continue;
+            ships++;
+            if (why != null) wrong.Add($"{v.ShortName}: {why}");
+        }
+
+        if (ships == 0) return;
+        _benchNotes.Add(wrong.Count == 0
+            ? $"Buoyancy and holes followed block by block on {ships} damaged machines: all match a full recount, OK"
+            : $"Buoyancy and holes followed block by block: CHECK, {wrong.Count} of {ships} damaged machines differ from a full recount: {string.Join("; ", wrong.Take(5))}");
+    }
+
     private void BenchFinish()
     {
         _benchDone = true;
         if (Bench.Scene == "glide") NoteGlide();
         if (VehicleBody.ReducedTier) NoteReduced();
+        NoteShipBookkeeping();
         File.WriteAllText(Path.Combine(_benchDir, "bench.csv"), _benchCsv.ToString());
         var s = new StringBuilder();
         s.AppendLine($"Scene: {Bench.Scene}, {Bench.Seconds:0} s, window {GetWindow().Size.X}x{GetWindow().Size.Y}" +

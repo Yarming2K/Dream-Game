@@ -185,10 +185,19 @@ public sealed class GridModel
     private double _momentX, _momentY, _momentZ;
     private readonly Dictionary<BlockKind, int> _kinds = new();
 
+    private readonly Dictionary<int, double> _sectionMass = new();
+
+    /// <summary>
+    /// Raised as each block comes (+1) or goes (-1), after the totals are updated, so what depends on the blocks (a ship's
+    /// buoyancy, its holes) can follow just the change instead of counting a 150,000-cell battleship again.
+    /// </summary>
+    public event Action<BlockInstance, int> Tallied;
+
     private void Tally(BlockInstance b, int sign)
     {
         double m = b.Def.MassKg * sign;
         _mass += m;
+        _sectionMass[b.Section] = _sectionMass.GetValueOrDefault(b.Section) + m;
         Vector3 c = b.Center;
         _momentX += c.X * m;
         _momentY += c.Y * m;
@@ -197,7 +206,11 @@ public sealed class GridModel
         _fuel += b.Def.FuelL * sign;
         _kinds.TryGetValue(b.Def.Kind, out int n);
         _kinds[b.Def.Kind] = n + sign;
+        Tallied?.Invoke(b, sign);
     }
+
+    /// <summary>The mass of the blocks in one section (kg).</summary>
+    public float SectionMassKg(int section) => (float)Math.Max(_sectionMass.GetValueOrDefault(section), 0);
 
     /// <summary>How many blocks of this kind it has.</summary>
     public int CountOf(BlockKind kind) => _kinds.TryGetValue(kind, out int n) ? n : 0;

@@ -184,20 +184,33 @@ public sealed class FloatModel
             b.SolidCells = 0;
         }
 
-        foreach ((Int3 cell, float v) in solids)
-        {
-            Int3 key = Key(cell);
-            if (!_byKey.TryGetValue(key, out Brick b))
-            {
-                b = new Brick { Center = cell.ToVector3() * Blueprint.CellSize, HeightM = Blueprint.CellSize * BrickSize };
-                _byKey[key] = b;
-                Bricks.Add(b);
-            }
+        foreach ((Int3 cell, float v) in solids) ChangeSolid(cell, v, +1);
+    }
 
-            b.Solid += v;
-            b.SolidCells++;
-            b.Bulk += v;
+    /// <summary>
+    /// One cell of block material (<paramref name="volume"/> m³) arriving (+1) or going (-1): the same as counting every
+    /// cell again with <see cref="SetSolids"/>, for just the change (a battleship firing a missile, or losing a block to a
+    /// hit, used to count all its 150,000 cells again).
+    /// </summary>
+    public void ChangeSolid(Int3 cell, float volume, int sign)
+    {
+        Int3 key = Key(cell);
+        if (!_byKey.TryGetValue(key, out Brick b))
+        {
+            if (sign < 0) return;
+            b = new Brick { Center = cell.ToVector3() * Blueprint.CellSize, HeightM = Blueprint.CellSize * BrickSize };
+            _byKey[key] = b;
+            Bricks.Add(b);
         }
+
+        b.Solid += volume * sign;
+        b.SolidCells += sign;
+        b.Bulk += volume * sign;
+        if (b.SolidCells > 0) return;
+        // (Its last cell gone: exactly nothing left, not a rounding error's worth.)
+        b.Bulk -= b.Solid;
+        b.Solid = 0;
+        b.SolidCells = 0;
     }
 
     /// <summary>Works out how high the water stands in each compartment (fills from the bottom layer up).</summary>
