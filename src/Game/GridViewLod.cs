@@ -73,6 +73,9 @@ public sealed partial class GridView
         public readonly Dictionary<(int, Int3), List<Piece>> Chunks = new();
         public readonly Dictionary<int, ArrayMesh> Far = new();
         public readonly Dictionary<(int, Int3), ArrayMesh> ChunkFar = new();
+
+        /// <summary>Every piece made (the first machine's look built all of it).</summary>
+        public bool Complete;
     }
 
     private static readonly ConditionalWeakTable<object, SharedLook> SharedLooks = new();
@@ -80,6 +83,9 @@ public sealed partial class GridView
     private static StandardMaterial3D _farMaterial;
 
     private SharedLook _shared;
+
+    /// <summary>The first machine of its design: it makes the meshes the others share.</summary>
+    private bool _sharedFresh;
     private bool _building;
     private bool _lod;
     private float _nearEnd, _farBegin;
@@ -107,7 +113,11 @@ public sealed partial class GridView
     {
         _lod = lod;
         _appliedScale = LodScale;
-        if (shareKey != null) _shared = SharedLooks.GetValue(shareKey, _ => new SharedLook());
+        if (shareKey != null)
+        {
+            _sharedFresh = !SharedLooks.TryGetValue(shareKey, out _);
+            _shared = SharedLooks.GetValue(shareKey, _ => new SharedLook());
+        }
         if (!lod) return;
         float r = BoundingRadius();
         // Big things are big on screen, but their far model is too: past 8 m across they switch sooner
@@ -159,7 +169,8 @@ public sealed partial class GridView
         // A big machine the game spawns (a battleship: 150,000 blocks) has its far model built a piece at a time over the
         // next frames, within Pump's budget, like its detailed meshes: built at once it was most of a 1.3 s stall when
         // the battleships arrived in the big drill (the owner's PC; 1.5 s each in a cloud run, nearly all far model).
-        bool spread = SpreadBigBuilds && Model.Blocks.Count >= SpreadFarBlocks;
+        bool spread = _staged || SpreadBigBuilds && Model.Blocks.Count >= SpreadFarBlocks;
+        var farQueue = _staged ? StagedFar : FarPending;
         // Each section's own blocks, sorted out once: a battleship has 125 sections (its turrets and guns), and each
         // looking through all of the ship's blocks, six times over (a pass per face direction), took most of a second.
         Dictionary<int, List<BlockInstance>> bySection = null;
@@ -176,7 +187,8 @@ public sealed partial class GridView
             List<BlockInstance> own = bySection.TryGetValue(s.Id, out List<BlockInstance> l) ? l : new List<BlockInstance>();
             if (spread)
             {
-                FarPending.Enqueue((this, s.Id, null, own));
+                farQueue.Enqueue((this, s.Id, null, own));
+                LookPieceWaiting();
                 continue;
             }
 
@@ -196,7 +208,8 @@ public sealed partial class GridView
 
             if (spread)
             {
-                FarPending.Enqueue((this, c.Section, c, null));
+                farQueue.Enqueue((this, c.Section, c, null));
+                LookPieceWaiting();
                 continue;
             }
 
@@ -214,24 +227,37 @@ public sealed partial class GridView
     /// <summary>Far models waiting to be built: a whole section's (with its blocks) or one chunk's.</summary>
     private static readonly Queue<(GridView View, int Section, Chunk Chunk, List<BlockInstance> Blocks)> FarPending = new();
 
-    /// <summary>Builds one waiting far model piece; false when there are none.</summary>
-    private static bool BuildOneFar()
+    /// <summary>The same for machines waiting off-stage for their looks (built first: see <see cref="StagedPending"/>).</summary>
+    private static readonly Queue<(GridView View, int Section, Chunk Chunk, List<BlockInstance> Blocks)> StagedFar = new();
+
+    /// <summary>Builds one waiting far model piece from a queue; false when there are none.</summary>
+    private static bool BuildOneFar(Queue<(GridView View, int Section, Chunk Chunk, List<BlockInstance> Blocks)> queue)
     {
-        while (FarPending.Count > 0)
+        while (queue.Count > 0)
         {
-            (GridView v, int section, Chunk c, List<BlockInstance> blocks) = FarPending.Dequeue();
+            (GridView v, int section, Chunk c, List<BlockInstance> blocks) = queue.Dequeue();
+            v.LookPieceDone();
             if (!GodotObject.IsInstanceValid(v.Body)) continue;
+            // (A sister machine that was waiting with it may have made the same piece by now.)
             if (c == null)
             {
-                ArrayMesh mesh = v.BuildFarMesh(section, blocks);
-                if (v._shared != null) v._shared.Far[section] = mesh;
+                if (v._shared == null || !v._shared.Far.TryGetValue(section, out ArrayMesh mesh))
+                {
+                    mesh = v.BuildFarMesh(section, blocks);
+                    if (v._shared != null) v._shared.Far[section] = mesh;
+                }
+
                 v.SetFar(section, mesh);
             }
             else
             {
                 if (!v._chunks.ContainsKey(c.Key)) continue;
-                ArrayMesh mesh = v.BuildFarMesh(c.Section, c.Blocks);
-                if (v._shared != null) v._shared.ChunkFar[c.Key] = mesh;
+                if (v._shared == null || !v._shared.ChunkFar.TryGetValue(c.Key, out ArrayMesh mesh))
+                {
+                    mesh = v.BuildFarMesh(c.Section, c.Blocks);
+                    if (v._shared != null) v._shared.ChunkFar[c.Key] = mesh;
+                }
+
                 v.SetChunkFar(c, mesh);
             }
 
@@ -460,7 +486,7 @@ public sealed partial class GridView
             foreach ((Mesh mesh, Material mat, Transform3D local, Paint finish) in BlockVisuals.PartsOf(b.Def, CaliberOf(b), simple: true))
             {
                 Transform3D xf = at * local;
-                Aabb box = xf * mesh.GetAabb();
+                Aabb box = xf * AabbOf(mesh);
                 if (Mathf.Max(box.Size.X, Mathf.Max(box.Size.Y, box.Size.Z)) < 0.09f) continue;
                 Color own = shapedPlate ? new Color(b.Def.ColorR * FarShade, b.Def.ColorG * FarShade, b.Def.ColorB * FarShade) : ColorOf(mat);
                 bool painted = (_livery != null && Liveries.Paints(b.Def, finish)) || b.Def.Glass;
@@ -513,7 +539,27 @@ public sealed partial class GridView
         return true;
     }
 
-    private static Color ColorOf(Material m) => m switch
+    private static readonly Dictionary<Mesh, Aabb> Aabbs = new();
+    private static readonly Dictionary<Material, Color> FarColors = new();
+
+    /// <summary>
+    /// A part's bounds, asked of the engine once per part (asking for every part of every far model was a quarter of
+    /// a far model's time in a cloud trace of the battle drill's arrivals).
+    /// </summary>
+    private static Aabb AabbOf(Mesh m)
+    {
+        if (!Aabbs.TryGetValue(m, out Aabb box)) Aabbs[m] = box = m.GetAabb();
+        return box;
+    }
+
+    /// <summary>A material's color for the far model, read once per material.</summary>
+    private static Color ColorOf(Material m)
+    {
+        if (!FarColors.TryGetValue(m, out Color c)) FarColors[m] = c = ColorOfNow(m);
+        return c;
+    }
+
+    private static Color ColorOfNow(Material m) => m switch
     {
         BaseMaterial3D bm when bm.ShadingMode == BaseMaterial3D.ShadingModeEnum.Unshaded => bm.AlbedoColor,
         BaseMaterial3D bm when bm.EmissionEnabled => bm.Emission,

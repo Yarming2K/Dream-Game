@@ -87,3 +87,28 @@ public class IncrementalShipTests
         Assert.Equal((t1, -1), heard[3]);
     }
 }
+
+/// <summary>Every vehicle of a design gets its own compartments (the drill's copies shared one set: one holed, all flooded).</summary>
+public class OwnCompartmentsTests
+{
+    [Fact]
+    public void Water_let_into_one_copy_stays_out_of_its_sister()
+    {
+        VehicleAnalysis design = VehicleAnalysis.Analyze(ExampleDesigns.Corsair());
+        Assert.NotEmpty(design.Compartments);
+        VehicleAnalysis one = design.ForOneVehicle(), two = design.ForOneVehicle();
+
+        one.Compartments[0].Water = 5f;
+        one.Compartments[0].Breached = true;
+        one.Compartments[0].HoleCells.Add(new Int3(1, 2, 3));
+
+        Assert.Equal(0f, two.Compartments[0].Water);
+        Assert.False(two.Compartments[0].Breached);
+        Assert.Empty(two.Compartments[0].HoleCells);
+        Assert.Equal(0f, design.Compartments[0].Water);
+        // The rest is the design's, shared and unchanged.
+        Assert.Same(design.Defs, two.Defs);
+        Assert.Equal(design.Compartments.Select(c => c.CapacityM3), two.Compartments.Select(c => c.CapacityM3));
+        Assert.Equal(design.Compartments[0].Cells, two.Compartments[0].Cells);
+    }
+}

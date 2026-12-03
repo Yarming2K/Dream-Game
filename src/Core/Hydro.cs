@@ -33,6 +33,18 @@ public sealed class Compartment
     public int MaxY;
 
     public float FillFraction => CapacityM3 > 0 ? Math.Clamp(Water / CapacityM3, 0f, 1f) : 0f;
+
+    /// <summary>A copy for another vessel of the same design: the same space, its own water and holes.</summary>
+    public Compartment Copy()
+    {
+        var c = new Compartment
+        {
+            Id = Id, CapacityM3 = CapacityM3, Water = Water, Breached = Breached, Holes = Holes, IsBallast = IsBallast, MinY = MinY, MaxY = MaxY,
+        };
+        c.Cells.AddRange(Cells);
+        c.HoleCells.AddRange(HoleCells);
+        return c;
+    }
 }
 
 public struct HydroStats

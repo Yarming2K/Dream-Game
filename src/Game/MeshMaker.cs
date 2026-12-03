@@ -14,18 +14,29 @@ public static class MeshMaker
     /// <summary>A triangle mesh from these arrays (any of the optional ones may be null).</summary>
     public static ArrayMesh Make(Vector3[] verts, Vector3[] normals, Color[] colors, int[] indices, Vector2[] uv = null, Vector2[] uv2 = null)
     {
-        using var arrays = new Godot.Collections.Array();
+        // One go-between array, used again for every mesh (making a new one each time was a sixth of this in a cloud
+        // trace of the battle drill's arrivals), emptied after each so it doesn't hold on to the last mesh's data.
+        Godot.Collections.Array arrays = _arrays ??= new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
-        Put(arrays, Mesh.ArrayType.Vertex, verts);
-        Put(arrays, Mesh.ArrayType.Normal, normals);
-        Put(arrays, Mesh.ArrayType.Color, colors);
-        Put(arrays, Mesh.ArrayType.TexUV, uv);
-        Put(arrays, Mesh.ArrayType.TexUV2, uv2);
-        Put(arrays, Mesh.ArrayType.Index, indices);
-        var mesh = new ArrayMesh();
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-        return mesh;
+        try
+        {
+            Put(arrays, Mesh.ArrayType.Vertex, verts);
+            Put(arrays, Mesh.ArrayType.Normal, normals);
+            Put(arrays, Mesh.ArrayType.Color, colors);
+            Put(arrays, Mesh.ArrayType.TexUV, uv);
+            Put(arrays, Mesh.ArrayType.TexUV2, uv2);
+            Put(arrays, Mesh.ArrayType.Index, indices);
+            var mesh = new ArrayMesh();
+            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+            return mesh;
+        }
+        finally
+        {
+            arrays.Clear();
+        }
     }
+
+    [System.ThreadStatic] private static Godot.Collections.Array _arrays;
 
     private static void Put(Godot.Collections.Array arrays, Mesh.ArrayType slot, Vector3[] a)
     {

@@ -237,7 +237,25 @@ public sealed class VehicleAnalysis
     public bool HasDriver;
 
     public MobilityMode Mode;
+
+    /// <summary>
+    /// Its sealed spaces. They keep one vessel's flood water and holes, so each vehicle needs its own: see
+    /// <see cref="ForOneVehicle"/>.
+    /// </summary>
     public List<Compartment> Compartments = new();
+
+    /// <summary>
+    /// The same analysis for one more vehicle of this design: everything the design decides is shared (it's only read),
+    /// but it has its own compartments, so water let into one ship doesn't flood its sisters. (The battle drill gave every
+    /// copy of a design the same analysis, and with it the same compartments: one Corsair holed, all of them flooded.)
+    /// </summary>
+    public VehicleAnalysis ForOneVehicle()
+    {
+        var a = (VehicleAnalysis)MemberwiseClone();
+        a.Compartments = new List<Compartment>(Compartments.Count);
+        foreach (Compartment c in Compartments) a.Compartments.Add(c.Copy());
+        return a;
+    }
     public HydroStats Water;
     public List<Int3> ShipPropellers = new();
     public List<Int3> Rudders = new();

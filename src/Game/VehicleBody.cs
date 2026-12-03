@@ -188,18 +188,73 @@ public partial class VehicleBody : RigidBody3D, IGridHost
     public static bool AiEveryStep;
     private float _thinkDt;
 
+    /// <summary>
+    /// What a vehicle needs from its design before it can be put together, worked out without touching the engine, so
+    /// it can be done on a background thread while the game runs (see <see cref="Prepare"/>).
+    /// </summary>
+    public sealed class Prepared
+    {
+        public VehicleAnalysis Analysis;
+        public GridModel Model;
+
+        /// <summary>What floats (every vehicle has one: a tank that drives into the sea sinks by it).</summary>
+        public FloatModel Float;
+
+        /// <summary>The design's cells (without any that came off): what the ship's holes are measured against.</summary>
+        public Dictionary<Int3, BlockDef> DesignCells;
+
+        public List<Int3> Holes;
+    }
+
+    /// <summary>
+    /// Works out a vehicle's own analysis (from its design's, shared by every copy: <paramref name="design"/>, or
+    /// analyzed now), its block model and what floats. Only the game's rules (Core), never the engine: safe to run on a
+    /// background thread. For a battleship (150,000 blocks) this was about a third of a second of its arrival in the
+    /// big drill (the block model and what floats, in a cloud run), all of it on the game's own thread.
+    /// </summary>
+    public static Prepared Prepare(Blueprint bp, VehicleAnalysis design = null)
+    {
+        // Each vehicle has its own compartments (they keep its flood water).
+        VehicleAnalysis a = design != null ? design.ForOneVehicle() : VehicleAnalysis.Analyze(bp);
+        GridModel model = GridModel.FromAnalysis(a);
+        foreach (Int3 c in a.Disconnected)
+            if (model.Blocks.TryGetValue(c, out BlockInstance b)) model.Remove(b);
+        model.RecomputeBounds();
+        var p = new Prepared { Analysis = a, Model = model, Holes = new List<Int3>() };
+        // (The design's own cells, shared, unless some came off: copying a battleship's 150,000 took 20 ms.)
+        p.DesignCells = a.Disconnected.Count == 0 ? a.Defs : a.Defs.Where(kv => !a.Disconnected.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+        p.Float = new FloatModel(Solids(model), a.Compartments);
+        foreach ((Int3 cell, BlockDef d) in p.DesignCells)
+            if (d.Watertight && !WatertightIn(model, cell)) p.Holes.Add(cell);
+        return p;
+    }
+
     public static VehicleBody Create(Blueprint bp, Transform3D where, bool player, VehicleAnalysis analysis = null)
     {
-        // Each vehicle gets its own analysis (it keeps flood water in its compartments), so a shared one is only reused once.
-        VehicleAnalysis a = analysis ?? VehicleAnalysis.Analyze(bp);
+        long t0 = Perf.Now;
+        Prepared p = Prepare(bp, analysis);
+        double ms = Perf.Ms(Perf.Now - t0);
+        VehicleBody v = Create(bp, where, player, p);
+        LastCreate.Total += ms;
+        LastCreate.Prepare = ms;
+        v._made = LastCreate;
+        return v;
+    }
+
+    /// <param name="lookLater">
+    /// Build its look over the next frames (see <see cref="GridView.BuildLookLater"/>): the spawner keeps it out of the
+    /// world until <see cref="LookPending"/> is false.
+    /// </param>
+    public static VehicleBody Create(Blueprint bp, Transform3D where, bool player, Prepared prepared, bool lookLater = false)
+    {
+        long s0 = Perf.Now;
+        VehicleAnalysis a = prepared.Analysis;
         var v = new VehicleBody
         {
             Name = player ? "PlayerVehicle" : "Vehicle", Blueprint = bp, Analysis = a, Faction = player ? 0 : 1, Overlay = Overlays.FromId(bp.Overlay),
         };
-        v.Model = GridModel.FromAnalysis(a);
-        foreach (Int3 c in a.Disconnected)
-            if (v.Model.Blocks.TryGetValue(c, out BlockInstance b)) v.Model.Remove(b);
-        v.Model.RecomputeBounds();
+        v.Model = prepared.Model;
+        v._prepared = prepared;
 
         var calibers = new Dictionary<Int3, float>();
         foreach (GunInfo g in a.Guns)
@@ -211,12 +266,16 @@ public partial class VehicleBody : RigidBody3D, IGridHost
         Livery livery = Liveries.For(bp, a.IsNaval);
         // A big machine the game spawns (not yours) builds its detailed look over the next frames: see GridView.SpreadBigBuilds.
         GridView.SpreadBigBuilds = !player;
+        GridView.BuildLookLater = lookLater && !player;
+        long s2 = Perf.Now;
         v.View = new GridView(v, v.Model, c => calibers.TryGetValue(c, out float cal) ? cal : 76f, shareKey: bp, lod: true,
             livery: livery, waterline: a.Mode == MobilityMode.Ship ? a.Water.WaterlineY : null, // (submarines are one color all over)
             // Tanks get the most mud; aircraft barely any, ships none (the anti-fouling's below the waterline).
             wear: a.IsBuilding ? 0.55f : 0.7f, mud: a.IsNaval ? 0f : a.IsAir ? 0.12f : a.IsBuilding ? 0.3f : 0.8f,
             boxSlopes: !a.IsBuilding);
         GridView.SpreadBigBuilds = false;
+        GridView.BuildLookLater = false;
+        long s3 = Perf.Now;
         v.Radius = v.View.BoundingRadius();
         v.CollisionLayer = GridRegistry.Layers.Vehicles;
         v.CollisionMask = GridRegistry.Layers.All;
@@ -237,6 +296,7 @@ public partial class VehicleBody : RigidBody3D, IGridHost
         float len = (a.Max.Z - a.Min.Z + 1) * cs, wid = (a.Max.X - a.Min.X + 1) * cs;
         v._yawInertia = Mathf.Max(a.MassKg, 100f) * (len * len + wid * wid) / 12f;
 
+        long s4 = Perf.Now;
         v.SetupWheels();
         if (a.IsBuilding)
         {
@@ -248,11 +308,49 @@ public partial class VehicleBody : RigidBody3D, IGridHost
         v.SetupGuns();
         v.SetupMovers();
         v.SetupSeats();
+        long s5 = Perf.Now;
         v.SetupNaval();
+        v._prepared = null;
+        long s6 = Perf.Now;
         v.SetupAir();
         v.RefreshStats();
         v.FuelL = v.FuelCapacityL;
+        long s7 = Perf.Now;
+        LastCreate = (Perf.Ms(s7 - s0), 0, Perf.Ms(s3 - s2), Perf.Ms(s2 - s0 + s5 - s3 + s7 - s6), Perf.Ms(s6 - s5));
+        v._made = LastCreate;
         return v;
+    }
+
+    /// <summary>
+    /// Where the last <see cref="Create"/> spent its time on the game's thread (ms): <see cref="Prepare"/> (0 when it was
+    /// done in the background), the look (meshes, colliders, far model: see GridView's [build] line), the rest of the
+    /// setup, and the ship's buoyancy setup. Spawners write it to the log for a slow arrival (see <see cref="LogSlowSpawn"/>).
+    /// </summary>
+    public static (double Total, double Prepare, double Look, double Setup, double Naval) LastCreate;
+
+    /// <summary>This one's <see cref="LastCreate"/>.</summary>
+    private (double Total, double Prepare, double Look, double Setup, double Naval) _made;
+
+    /// <summary>Made with lookLater (not too big for it): to be kept out of the world until <see cref="LookPending"/> is false.</summary>
+    public bool Staged => View.Staged;
+
+    /// <summary>Its look is still being built over the frames.</summary>
+    public bool LookPending => View.LookPending;
+
+    /// <summary>Handed to <see cref="Create"/>, used by the setup and let go of at its end.</summary>
+    private Prepared _prepared;
+
+    /// <summary>
+    /// Writes a [spawn] line for an arrival that took over 50 ms: <paramref name="enterMs"/> is joining the world
+    /// (AddChild: the physics body and its shapes made, _Ready).
+    /// </summary>
+    public void LogSlowSpawn(double enterMs)
+    {
+        var c = _made;
+        if (c.Total + enterMs <= 50) return;
+        GD.Print($"[spawn] {Blueprint?.Name} ({Model.Blocks.Count} blocks): {c.Total + enterMs:0} ms: analysis and block model {c.Prepare:0}" +
+                 $"{(c.Prepare == 0 ? " (made in the background)" : "")}, look {c.Look:0}{(View.Staged ? " (the rest over the frames before)" : "")}, " +
+                 $"setup {c.Setup:0}, ship's buoyancy {c.Naval:0}, joining the world {enterMs:0}");
     }
 
     /// <summary>How high above the ground the body origin should spawn so the wheels just touch down.</summary>

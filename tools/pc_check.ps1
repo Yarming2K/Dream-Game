@@ -74,18 +74,26 @@ if ($Perf) {
     $runs += ,@("glide-reduced", "glide", 40, "--reduced-tier")
     # How the cost grows with the battle's size: the same mix at 50, 100, 150 and 200 machines.
     foreach ($n in 50, 100, 150, 200) { $runs += ,@("scale-$n", "drill", 40, "--units=$n") }
+    # Being tried: .NET's garbage collector in its server mode (it collects on several threads at once). Godot starts
+    # .NET with its own settings when run like this, so it's switched on for these runs alone, through the environment.
+    $runs += ,@("bigdrill-server-gc", "bigdrill", 40, "", "DOTNET_gcServer=1 DOTNET_GCHeapCount=4 DOTNET_GCNoAffinitize=1")
+    $runs += ,@("drill-server-gc", "drill", 40, "", "DOTNET_gcServer=1 DOTNET_GCHeapCount=4 DOTNET_GCNoAffinitize=1")
     # (The moving parts' bodies moved to hang from the vehicle's body: their check, too.)
     $runs += ,@("movers", "movers", 50, "")
 }
 
 $report.Add("`n## Runs")
 foreach ($r in $runs) {
-    $name, $scene, $secs, $extra = $r
+    $name, $scene, $secs, $extra, $envs = $r
     $out = "$check\runs\$name"
     New-Item -ItemType Directory -Force $out | Out-Null
     $gargs = @("--path", ".", "--maximized", "--", "--bench=$scene", "--seconds=$secs", "--out=$out") + ($extra -split " " | Where-Object { $_ -ne "" })
     $log = "$check\logs\$name.txt"
+    # (Environment settings for this run alone: the game started now inherits them, then they're taken away again.)
+    $set = @(); if ($envs) { $set = $envs -split " " | Where-Object { $_ -ne "" } }
+    foreach ($e in $set) { $k, $v = $e -split "=", 2; Set-Item -Path "Env:$k" -Value $v }
     $p = Start-Process -FilePath $Godot -ArgumentList $gargs -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru -NoNewWindow
+    foreach ($e in $set) { $k = ($e -split "=", 2)[0]; Remove-Item -Path "Env:$k" -ErrorAction SilentlyContinue }
     # Below 20 FPS the game's clock slows down, so a run's seconds take longer in real time: the drills get much
     # longer to finish (the big drill ran at about a fifth of real time on the owner's PC).
     $limit = if ($scene -like "*drill") { $secs * 8 + 120 } else { $secs + 120 }
@@ -96,7 +104,7 @@ foreach ($r in $runs) {
     $text = (Get-Content $log -ErrorAction SilentlyContinue) + (Get-Content "$log.err" -ErrorAction SilentlyContinue)
     $errors = $text | Where-Object { $_ -match "ERROR|SHADER|Exception|error:" } | Group-Object | ForEach-Object { "$($_.Count)x $($_.Name)" }
     $folder = Get-ChildItem $out -Directory | Select-Object -First 1
-    $report.Add("`n### $name ($scene $secs s $extra)")
+    $report.Add("`n### $name ($scene $secs s $extra $envs)")
     if ($folder -and (Test-Path "$($folder.FullName)\summary.txt")) {
         # (The game writes UTF-8; Windows PowerShell reads it as something else unless told.)
         $report.Add((Get-Content -Encoding UTF8 "$($folder.FullName)\summary.txt") -join "`n")

@@ -96,14 +96,14 @@ public partial class VehicleBody
         _heightM = (a.Max.Y - a.Min.Y + 1) * cs;
         float draft = a.IsNaval ? Mathf.Max(a.Water.DraftM, 0.3f) : _heightM;
         _hullK = 0.5f * Hydro.WaterDensity * (0.2f * _beamM * draft + 0.004f * _lengthM * (_beamM + 2f * draft));
-        _designCells = a.Defs.Where(kv => !a.Disconnected.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
-        _float = new FloatModel(Solids(), a.Compartments);
+        // (Worked out beforehand, off the game's thread where the spawner allows: see Prepare.)
+        _designCells = _prepared.DesignCells;
+        _float = _prepared.Float;
         // The design's sea parts and engines, found once: after that only their blocks are looked at.
         foreach (BlockInstance b in Model.Instances)
             if (b.Def.PowerKw > 0 || b.Def.Kind is BlockKind.ShipPropeller or BlockKind.BilgePump or BlockKind.BallastValve or BlockKind.Rudder)
                 _seaParts.Add(b.Cell);
-        foreach ((Int3 cell, BlockDef d) in _designCells)
-            if (d.Watertight && !WatertightNow(cell)) _holes.Add(cell);
+        _holes.UnionWith(_prepared.Holes);
         Model.Tallied += FollowBlocks;
         _setupVersion = Model.Version;
 
@@ -119,7 +119,7 @@ public partial class VehicleBody
     {
         changed = _float != null && Model.Version > _setupVersion;
         if (!changed) return null;
-        var fresh = new FloatModel(Solids(), Analysis.Compartments, _float.BrickSize);
+        var fresh = new FloatModel(Solids(Model), Analysis.Compartments, _float.BrickSize);
         static float Sum(FloatModel m)
         {
             float t = 0;
@@ -146,7 +146,9 @@ public partial class VehicleBody
 
     private bool _holesChanged = true;
 
-    private bool WatertightNow(Int3 c) => Model.Blocks.TryGetValue(c, out BlockInstance b) && b.Alive && b.Def.Watertight;
+    private bool WatertightNow(Int3 c) => WatertightIn(Model, c);
+
+    private static bool WatertightIn(GridModel model, Int3 c) => model.Blocks.TryGetValue(c, out BlockInstance b) && b.Alive && b.Def.Watertight;
 
     /// <summary>
     /// A block came (+1) or went (-1): what floats and where the holes are follow just that change. Counting them all
@@ -166,9 +168,9 @@ public partial class VehicleBody
     }
 
     /// <summary>Every cell of block material that pushes water aside, and how much.</summary>
-    private IEnumerable<(Int3 cell, float volume)> Solids()
+    private static IEnumerable<(Int3 cell, float volume)> Solids(GridModel model)
     {
-        foreach (BlockInstance b in Model.Instances)
+        foreach (BlockInstance b in model.Instances)
         {
             if (!b.Alive) continue;
             float v = b.Def.Displacement * Hydro.CellVolume;

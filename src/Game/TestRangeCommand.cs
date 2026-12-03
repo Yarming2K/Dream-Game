@@ -156,17 +156,37 @@ public partial class TestRange
     private VehicleBody SpawnUnit(Blueprint bp, int faction, Vector3 pos, float yawDeg, VehicleAnalysis a = null)
     {
         a ??= VehicleAnalysis.Analyze(bp);
+        VehicleBody v = MakeUnit(bp, faction, pos, yawDeg, VehicleBody.Prepare(bp, a), false);
+        EnterUnit(v);
+        return v;
+    }
+
+    /// <summary>
+    /// Makes an AI unit for one side, standing on the ground, floating on its waterline or in the air, without putting
+    /// it in the world yet (see <see cref="EnterUnit"/>). <paramref name="lookLater"/>: its look is built over the next
+    /// frames, and it must wait until that's done (<see cref="VehicleBody.LookPending"/>).
+    /// </summary>
+    private VehicleBody MakeUnit(Blueprint bp, int faction, Vector3 pos, float yawDeg, VehicleBody.Prepared p, bool lookLater)
+    {
+        VehicleAnalysis a = p.Analysis;
         Vector3 at = pos;
         if (a.IsNaval) at.Y = VehicleBody.FloatHeight(a);
         else if (a.Mode == MobilityMode.Ground) at.Y = (WorldQuery.Ground?.HeightAt(pos.X, pos.Z) ?? Ground) + VehicleBody.SpawnHeight(a);
         var where = new Transform3D(new Basis(Vector3.Up, Mathf.DegToRad(yawDeg)), at);
-        VehicleBody v = VehicleBody.Create(bp, where, false, a);
+        VehicleBody v = VehicleBody.Create(bp, where, false, p, lookLater);
         v.Faction = faction;
         v.AiCrewActive = true;
+        return v;
+    }
+
+    /// <summary>Puts a unit made by <see cref="MakeUnit"/> on the field.</summary>
+    private void EnterUnit(VehicleBody v)
+    {
         _ = v.Callsign; // numbered in the order they arrive
+        long e0 = Perf.Now;
         AddChild(v);
+        v.LogSlowSpawn(Perf.Ms(Perf.Now - e0));
         // (What it is to you, and for your units what they're doing, is drawn by the contact markers: HudMarkers.)
         _drill.Add(v);
-        return v;
     }
 }

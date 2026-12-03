@@ -464,6 +464,14 @@ public partial class TestRange
                              string.Join(" · ", VehicleBody.SlowestThink.OrderByDescending(k => k.Value.Total).Take(6).Select(k =>
                                  $"{k.Key} {k.Value.Total:0.0} ({k.Value.Pick:0.0}, {k.Value.Crew:0.0}, {k.Value.Torpedoes:0.0}, {k.Value.Missiles:0.0}, {k.Value.Aim:0.0})")));
 
+            if (DeploySummary() is string deploy) s.AppendLine(deploy);
+            System.GCMemoryInfo gcInfo = System.GC.GetGCMemoryInfo();
+            s.AppendLine($"Memory: .NET heap {gcInfo.HeapSizeBytes / 1048576.0:0} MB (at most {System.GC.GetTotalMemory(false) / 1048576.0:0} MB in use now), " +
+                         $"the whole game {System.Environment.WorkingSet / 1048576.0:0} MB, peak {System.Diagnostics.Process.GetCurrentProcess().PeakWorkingSet64 / 1048576.0:0} MB; " +
+                         $"garbage collector: {(System.Runtime.GCSettings.IsServerGC ? "server (one heap per processor core, collected in parallel)" : "workstation")}, " +
+                         $"{System.GC.CollectionCount(0)} young collections, {System.GC.CollectionCount(1)} middle, {System.GC.CollectionCount(2)} full, " +
+                         $"{System.GC.GetTotalPauseDuration().TotalMilliseconds / 1000.0:0.0} s paused in all");
+
             if (_benchRays.Count > 0 && _benchRaySeconds > 0)
                 s.AppendLine("Physics ray queries a second, by who asked: " +
                              string.Join(" · ", _benchRays.OrderByDescending(r => r.Value).Select(r => $"{r.Key} {r.Value / (double)_benchRaySeconds:0}")));

@@ -76,6 +76,9 @@ public sealed partial class GridView
     private readonly float? _waterline;
     private readonly Transform3D[] _toBody;
 
+    /// <summary>While it's first made: time making its meshes and its colliders (Perf ticks), for the [build] log.</summary>
+    private long _buildMeshTicks, _buildColliderTicks;
+
     /// <summary>
     /// When each section last turned (or slid), when its place on the body was last worked out, and that place in the
     /// world for this physics step: a section's place is worked out again only when it or one above it has moved
@@ -234,6 +237,9 @@ public sealed partial class GridView
         }
 
         SetupLod(shareKey, lod);
+        // (Not a big machine: it joins at once and fills in over the frames, as before, rather than holding up the
+        // others' looks behind its thousands of pieces.)
+        _staged = BuildLookLater && Model.Blocks.Count < BigBuildBlocks;
         _building = true;
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         foreach (BlockInstance b in model.Instances) Place(b);
@@ -242,12 +248,14 @@ public sealed partial class GridView
         long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
         _building = false;
         BuildAllFar();
+        if (_lookPending == 0 && _shared != null) _shared.Complete = true;
         long t3 = System.Diagnostics.Stopwatch.GetTimestamp();
         // A slow build is written to the log with where its time went (the battleship's arrival stalled the big drill
         // for over a second on the owner's PC).
         double Ms(long a, long b) => (b - a) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         if (Ms(t0, t3) > 50)
-            GD.Print($"[build] {body.Name}: {model.Blocks.Count} blocks in {Ms(t0, t3):0} ms: placing {Ms(t0, t1):0}, meshes and colliders {Ms(t1, t2):0}, far model {Ms(t2, t3):0}");
+            GD.Print($"[build] {body.Name}: {model.Blocks.Count} blocks in {Ms(t0, t3):0} ms: placing {Ms(t0, t1):0}, meshes and colliders {Ms(t1, t2):0} " +
+                     $"(meshes {Perf.Ms(_buildMeshTicks):0}, colliders {Perf.Ms(_buildColliderTicks):0}{(_shared != null && _sharedFresh ? ", first of its design" : "")}), far model {Ms(t2, t3):0}");
     }
 
     /// <summary>How many draw batches and collider shapes this grid uses (for checking performance).</summary>
@@ -494,6 +502,49 @@ public sealed partial class GridView
     /// </summary>
     public static bool SpreadBigBuilds;
 
+    /// <summary>
+    /// While set, the machine being made gets its whole look (detailed meshes and far model) built over the next frames,
+    /// and the spawner keeps it out of the world until it's done (<see cref="Staged"/>, <see cref="LookPending"/>; a big
+    /// machine is spread as <see cref="SpreadBigBuilds"/> says instead, and joins at once). For the
+    /// first machine of a design, which makes the meshes its sisters share: built at once, that was 60 to 190 ms
+    /// for a tank or a patrol boat in a cloud run of the battle drill, up to three of them in one frame.
+    /// </summary>
+    public static bool BuildLookLater;
+
+    /// <summary>Pieces of this machine's look still waiting to be built (detailed chunks and far model pieces).</summary>
+    private int _lookPending;
+
+    /// <summary>Made with <see cref="BuildLookLater"/>: waiting off-stage for its look.</summary>
+    private bool _staged;
+
+    /// <summary>Pieces waiting for machines that are off-stage until they're done.</summary>
+    private static int _stagedWaiting;
+
+    /// <summary>Made with <see cref="BuildLookLater"/>: to be kept out of the world until <see cref="LookPending"/> is false.</summary>
+    public bool Staged => _staged;
+
+    /// <summary>Its look is still being built over the frames (it was made with <see cref="BuildLookLater"/> or is big).</summary>
+    public bool LookPending => _lookPending > 0;
+
+    /// <summary>Whether machines of this design (the key their spawner passed) can share a finished look straight away.</summary>
+    public static bool LookReady(object shareKey) => shareKey != null && SharedLooks.TryGetValue(shareKey, out SharedLook l) && l.Complete;
+
+    /// <summary>Each frame's building budget while machines wait off-stage for their looks (ms).</summary>
+    private const double StagedBudgetMs = 10.0;
+
+    private void LookPieceWaiting()
+    {
+        _lookPending++;
+        if (_staged) _stagedWaiting++;
+    }
+
+    private void LookPieceDone()
+    {
+        _lookPending--;
+        if (_staged) _stagedWaiting--;
+        if (_lookPending == 0 && _shared != null) _shared.Complete = true;
+    }
+
     /// <summary>How many blocks make a machine big enough to spread its building over frames.</summary>
     private const int BigBuildBlocks = 4000;
 
@@ -512,6 +563,12 @@ public sealed partial class GridView
 
     /// <summary>Chunks waiting for their detailed meshes.</summary>
     private static readonly Queue<(GridView View, Chunk Chunk, Wait Why)> Pending = new();
+
+    /// <summary>
+    /// Chunks of machines waiting off-stage for their looks (<see cref="BuildLookLater"/>): built before anything else,
+    /// so units joining the battle don't queue behind a battleship's thousands of pieces or the damage being redone.
+    /// </summary>
+    private static readonly Queue<(GridView View, Chunk Chunk, Wait Why)> StagedPending = new();
 
     /// <summary>
     /// The machine whose damage shows at once (the one you're in, set each frame by the scene); every other machine's
@@ -569,21 +626,41 @@ public sealed partial class GridView
     public static void Pump(double budgetMs)
     {
         CheckStale();
+        // (More while machines are waiting off-stage for their looks: they join the battle when they're done.)
+        if (_stagedWaiting > 0) budgetMs = Math.Max(budgetMs, StagedBudgetMs);
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        double Spent() => (System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        // Machines waiting off-stage first: their detailed meshes, then their far models.
+        while (StagedPending.Count > 0)
+        {
+            (GridView v, Chunk c, _) = StagedPending.Dequeue();
+            v.LookPieceDone();
+            if (!c.VisualDirty || !GodotObject.IsInstanceValid(v.Body) || !v._chunks.ContainsKey(c.Key)) continue;
+            v.RebuildVisual(c, share: true, initial: true);
+            c.VisualDirty = false;
+            if (Spent() > budgetMs) return;
+        }
+
+        while (Spent() < budgetMs && BuildOneFar(StagedFar))
+        {
+        }
+
+        if (Spent() >= budgetMs) return;
         while (Pending.Count > 0)
         {
             (GridView v, Chunk c, Wait why) = Pending.Dequeue();
             if (why == Wait.Damage) c.Queued = false;
+            if (why == Wait.Fresh) v.LookPieceDone();
             if (!c.VisualDirty || !GodotObject.IsInstanceValid(v.Body) || !v._chunks.ContainsKey(c.Key)) continue;
             // (A first build may use the meshes shared by machines of its design; a damaged chunk can't. Only damage
             // done close up still needs its far model redone.)
             v.RebuildVisual(c, share: why == Wait.Fresh, initial: why != Wait.Damage);
             c.VisualDirty = false;
-            if ((System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0 / System.Diagnostics.Stopwatch.Frequency > budgetMs) return;
+            if (Spent() > budgetMs) return;
         }
 
         // Then big machines' far models, a piece at a time, in what's left of the budget.
-        while ((System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0 / System.Diagnostics.Stopwatch.Frequency < budgetMs && BuildOneFar())
+        while (Spent() < budgetMs && BuildOneFar(FarPending))
         {
         }
     }
@@ -594,13 +671,14 @@ public sealed partial class GridView
         _flushQueued = false;
         if (!GodotObject.IsInstanceValid(Body)) return;
         _nearNodes.RemoveAll(n => !GodotObject.IsInstanceValid(n.g));
-        bool spread = _building && SpreadBigBuilds && Model.Blocks.Count >= BigBuildBlocks;
+        bool spread = _building && (_staged || SpreadBigBuilds && Model.Blocks.Count >= BigBuildBlocks);
         bool far = !_building && _dirty.Count > 0 && FarFromViewer();
         foreach (Chunk c in _dirty)
         {
             if (c.VisualDirty && spread)
             {
-                Pending.Enqueue((this, c, Wait.Fresh));
+                (_staged ? StagedPending : Pending).Enqueue((this, c, Wait.Fresh));
+                LookPieceWaiting();
                 continue;
             }
 
@@ -621,7 +699,13 @@ public sealed partial class GridView
                 continue;
             }
 
-            if (c.VisualDirty) RebuildVisual(c);
+            if (c.VisualDirty)
+            {
+                long v0 = Perf.Now;
+                RebuildVisual(c);
+                if (_building) _buildMeshTicks += Perf.Now - v0;
+            }
+
             c.VisualDirty = false;
         }
 
@@ -629,7 +713,9 @@ public sealed partial class GridView
         if (_colDirty.Count == 0) return;
         if (_building || CollidersNow)
         {
+            long c0 = Perf.Now;
             foreach (ColliderGroup g in _colDirty) RebuildColliders(g);
+            if (_building) _buildColliderTicks += Perf.Now - c0;
             _colDirty.Clear();
             ColliderUpdates++;
         }
@@ -893,10 +979,22 @@ public sealed partial class GridView
             Vector3 extent = new Vector3(size.X, size.Y, size.Z) * Conv.CS;
             Vector3 center = (min.G() + new Vector3(size.X - 1, size.Y - 1, size.Z - 1) * 0.5f) * Conv.CS;
             var local = new Transform3D(Basis.Identity, center);
-            var shape = new CollisionShape3D { Shape = new BoxShape3D { Size = extent }, Transform = OnBody(g.Section, local) };
+            var shape = new CollisionShape3D { Shape = BoxOfSize(extent), Transform = OnBody(g.Section, local) };
             onto.AddChild(shape);
             g.Colliders.Add((shape, local));
         }
+    }
+
+    private static readonly Dictionary<Vector3, BoxShape3D> Boxes = new();
+
+    /// <summary>
+    /// A box shape of this size, one per size, shared by every collider that size (nothing changes a collider's shape
+    /// once it's made: a changed group gets new colliders). A battleship has thousands of boxes but few sizes.
+    /// </summary>
+    private static BoxShape3D BoxOfSize(Vector3 size)
+    {
+        if (!Boxes.TryGetValue(size, out BoxShape3D box)) Boxes[size] = box = new BoxShape3D { Size = size };
+        return box;
     }
 
     public Node3D SectionNode(int id) => _sections[id];
