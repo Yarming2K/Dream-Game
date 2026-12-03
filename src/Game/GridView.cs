@@ -218,10 +218,19 @@ public sealed partial class GridView
 
         SetupLod(shareKey, lod);
         _building = true;
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         foreach (BlockInstance b in model.Instances) Place(b);
+        long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
         Flush();
+        long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
         _building = false;
         BuildAllFar();
+        long t3 = System.Diagnostics.Stopwatch.GetTimestamp();
+        // A slow build is written to the log with where its time went (the battleship's arrival stalled the big drill
+        // for over a second on the owner's PC).
+        double Ms(long a, long b) => (b - a) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        if (Ms(t0, t3) > 50)
+            GD.Print($"[build] {body.Name}: {model.Blocks.Count} blocks in {Ms(t0, t3):0} ms: placing {Ms(t0, t1):0}, meshes and colliders {Ms(t1, t2):0}, far model {Ms(t2, t3):0}");
     }
 
     /// <summary>How many draw batches and collider shapes this grid uses (for checking performance).</summary>
