@@ -460,7 +460,7 @@ public partial class TestRange
             }
 
             if (VehicleBody.SlowestThink.Count > 0)
-                s.AppendLine("Slowest single think by design (ms: picking a target, the rest of the crew's work (firing, watching the sky), torpedoes, missiles, aiming): " +
+                s.AppendLine("Slowest single think by design (ms: picking a target, the rest of the crew's work (firing, watching the sky), torpedoes, missiles, aiming; a garbage-collection pause can land in one, so look for the same design twice): " +
                              string.Join(" · ", VehicleBody.SlowestThink.OrderByDescending(k => k.Value.Total).Take(6).Select(k =>
                                  $"{k.Key} {k.Value.Total:0.0} ({k.Value.Pick:0.0}, {k.Value.Crew:0.0}, {k.Value.Torpedoes:0.0}, {k.Value.Missiles:0.0}, {k.Value.Aim:0.0})")));
 
