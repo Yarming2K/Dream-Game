@@ -514,6 +514,7 @@ public partial class VehicleBody : RigidBody3D, IGridHost
         long t2 = Perf.Now;
         Perf.Add(Perf.Water, t1);
         AirTick(dt, playerDrives);
+        GivePushes();
         long t3 = Perf.Now;
         Perf.Add(Perf.Air, t2);
 
@@ -799,14 +800,42 @@ public partial class VehicleBody : RigidBody3D, IGridHost
         if (!IsAir) sumF += -vel * vel.Length() * 0.5f * Mobility.AirDensity * Analysis.DragArea;
         // Everything above in one push and one twist (the steering assist and air drag were two more calls into the
         // engine per machine per step; the cloud profile of the big drill had those calls at 2.5% of all its time).
-        if (sumF != Vector3.Zero) ApplyCentralForce(sumF);
-        if (sumT != Vector3.Zero) ApplyTorque(sumT);
+        Push(sumF);
+        Twist(sumT);
 
         // Landing gear folds up once the aircraft is well off the ground, and comes down again for landing.
         bool gearDown = !IsAir || OnGround || HeightAboveGroundM < GearDownM;
         _gear = Mathf.MoveToward(_gear, gearDown ? 1f : 0f, dt / GearSwingS);
         // Too far off for its wheels to be drawn, they aren't turned and sprung (they catch up when it comes near).
-        if (!UpClose) return;
+        // Near, they're turned and sprung once a frame, not every physics step (see PoseAllWheels).
+        if (!UpClose || _wheelsQueued) return;
+        _wheelsQueued = true;
+        WheelsToPose.Add(this);
+    }
+
+    /// <summary>
+    /// Machines whose wheels have moved since they were last drawn. Turning a wheel's look every physics step was up to
+    /// three times a frame for every machine near the camera: the cloud profile of the battle drill had it at 1.6% of
+    /// all the time sampled.
+    /// </summary>
+    private static readonly List<VehicleBody> WheelsToPose = new();
+
+    private bool _wheelsQueued;
+
+    /// <summary>Turns and springs the wheels' looks of every machine whose wheels moved (once a frame, before drawing).</summary>
+    public static void PoseAllWheels()
+    {
+        foreach (VehicleBody v in WheelsToPose)
+        {
+            v._wheelsQueued = false;
+            if (IsInstanceValid(v)) v.PoseWheels();
+        }
+
+        WheelsToPose.Clear();
+    }
+
+    private void PoseWheels()
+    {
         foreach (WheelRt w in Wheels)
         {
             if (w.Visual == null || !IsInstanceValid(w.Visual)) continue;
@@ -830,6 +859,24 @@ public partial class VehicleBody : RigidBody3D, IGridHost
                 w.Strut.Transform = new Transform3D(new Basis(Vector3.Right, w.Spin) * Basis.FromScale(new Vector3(1, stretch, 1)), Vector3.Zero);
             }
         }
+    }
+
+    /// <summary>
+    /// The pushes and twists the tracks, water, propellers and wings make in a physics step, added up and given to the
+    /// physics engine in one call each at its end (as the engine adds them up itself, it moves the same). Each call into
+    /// the engine wakes the body and costs more than all the sums: the cloud profile of the battle drill with battleships
+    /// had a ship's water and hull drag calls alone at 1.7% of all the time sampled.
+    /// </summary>
+    private Vector3 _pushSum, _twistSum;
+
+    private void Push(Vector3 force) => _pushSum += force;
+    private void Twist(Vector3 torque) => _twistSum += torque;
+
+    private void GivePushes()
+    {
+        if (_pushSum != Vector3.Zero) ApplyCentralForce(_pushSum);
+        if (_twistSum != Vector3.Zero) ApplyTorque(_twistSum);
+        _pushSum = _twistSum = Vector3.Zero;
     }
 
     /// <summary>True when nothing but the bare ground is near enough for the wheels to touch.</summary>
@@ -897,7 +944,7 @@ public partial class VehicleBody : RigidBody3D, IGridHost
         Transform3D toHull = hull.AffineInverse();
         foreach (TurretRt t in Turrets)
         {
-            if (t.Lead == null || !Model.Sections[t.Section].Cells.Any()) continue;
+            if (t.Lead == null || Model.Sections[t.Section].Cells.Count == 0) continue;
             if (!AimFor(t.Lead, out Vector3 aimWorld)) continue;
             Vector3 rel = toHull * aimWorld - t.PivotLocal;
             rel.Y = 0;

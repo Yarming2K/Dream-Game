@@ -145,16 +145,16 @@ public partial class VehicleBody
 
             DeckNote = "TRAPPED";
             float a = Mathf.Clamp(along * along / (2f * (Zones.ArrestRunoutM - 20f)), 6f, 3f * GunMath.Gravity);
-            ApplyCentralForce(-dir * a * Mass);
+            Push(-dir * a * Mass);
             return;
         }
 
         // On the catapult: the shuttle pushes along the track and holds it straight on it.
         DeckNote = "LAUNCH";
-        ApplyCentralForce(dir * _deckAccel * Mass);
+        Push(dir * _deckAccel * Mass);
         Vector3 up = _deckHost.GlobalTransform.Basis.Orthonormalized().Y;
         Vector3 side = rel - dir * along - up * rel.Dot(up);
-        ApplyCentralForce(-side * Mass * 6f);
+        Push(-side * Mass * 6f);
         _deckLeft -= Mathf.Max(0, along) * dt;
         if (_deckLeft <= 0) _deckHost = null;
     }

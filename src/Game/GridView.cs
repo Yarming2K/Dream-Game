@@ -75,7 +75,17 @@ public sealed partial class GridView
     private readonly Livery _livery;
     private readonly float? _waterline;
     private readonly Transform3D[] _toBody;
-    private bool _toBodyDirty = true;
+
+    /// <summary>
+    /// When each section last turned (or slid), when its place on the body was last worked out, and that place in the
+    /// world for this physics step: a section's place is worked out again only when it or one above it has moved
+    /// (see <see cref="SectionWorldFast"/>).
+    /// </summary>
+    private readonly long[] _turnedAt, _toBodyAt, _worldAt;
+
+    private readonly ulong[] _worldEpoch;
+    private readonly Transform3D[] _world;
+    private long _turns = 1;
 
     /// <summary>
     /// For each section that a moving part moves: a body of its own that follows the section (so moving it never makes
@@ -171,6 +181,13 @@ public sealed partial class GridView
             _bigCollision[s.Id] = s.Cells.Count > 0 && ColliderBoxes.IsBig(s.Min, s.Max);
         _heavyCollision = _bigCollision.Any(x => x);
         _toBody = new Transform3D[model.Sections.Count];
+        _turnedAt = new long[model.Sections.Count];
+        _toBodyAt = new long[model.Sections.Count];
+        _worldAt = new long[model.Sections.Count];
+        _worldEpoch = new ulong[model.Sections.Count];
+        _world = new Transform3D[model.Sections.Count];
+        _poseStale = new bool[model.Sections.Count];
+        System.Array.Fill(_turnedAt, 1);
         _sectionBodies = new AnimatableBody3D[model.Sections.Count];
         foreach (Section s in model.Sections)
         {
@@ -910,6 +927,7 @@ public sealed partial class GridView
         if (!_visualsPerFrame || !GodotObject.IsInstanceValid(Body) || !Body.IsInsideTree()) return;
         _syncedXf = Body.GlobalTransform;
         _sections[0].GlobalTransform = _syncedXf;
+        FlushPoses();
     }
 
     /// <summary>Where the look was last put: a machine that hasn't moved since (parked, or at rest) isn't moved again.</summary>
@@ -939,6 +957,9 @@ public sealed partial class GridView
         if (gone != null)
             foreach (GridView v in gone)
                 VisualRoots.Remove(v);
+
+        foreach (GridView v in Posed) v.FlushPoses();
+        Posed.Clear();
     }
 
     /// <summary>A section's placement relative to the body, combining every turn above it.</summary>
@@ -957,8 +978,7 @@ public sealed partial class GridView
         if (s.Angle == angle && s.Shift == shift) return;
         s.Angle = angle;
         s.Shift = shift;
-        _sections[sectionId].Transform = Conv.SectionLocal(s);
-        _toBodyDirty = true;
+        Turned(sectionId);
         _sectionBodiesDirty = true;
     }
 
@@ -967,9 +987,47 @@ public sealed partial class GridView
         Section s = Model.Sections[sectionId];
         if (s.Angle == angle) return;
         s.Angle = angle;
-        _sections[sectionId].Transform = Conv.SectionLocal(s);
-        _toBodyDirty = true;
+        Turned(sectionId);
         _sectionBodiesDirty = _sectionBodiesDirty || _hasSectionBodies;
+    }
+
+    /// <summary>
+    /// Sections whose look hasn't been turned to match yet. Where a machine's look is moved once a frame, so are its
+    /// turrets and guns: AI crews turn them every physics step (up to three a frame), and turning a section's node
+    /// passes the move on to every visual piece on it. The cloud profile of the battle drill with battleships had that
+    /// at 2.8% of all the time sampled, as much as the rest of their aiming put together.
+    /// </summary>
+    private readonly bool[] _poseStale;
+
+    private bool _posePending;
+    private static readonly List<GridView> Posed = new();
+
+    private void Turned(int id)
+    {
+        _turnedAt[id] = ++_turns;
+        if (!_visualsPerFrame)
+        {
+            _sections[id].Transform = Conv.SectionLocal(Model.Sections[id]);
+            return;
+        }
+
+        _poseStale[id] = true;
+        if (_posePending) return;
+        _posePending = true;
+        Posed.Add(this);
+    }
+
+    /// <summary>Turns the look of every section that turned since last time.</summary>
+    private void FlushPoses()
+    {
+        if (!_posePending) return;
+        _posePending = false;
+        for (int i = 0; i < _poseStale.Length; i++)
+        {
+            if (!_poseStale[i]) continue;
+            _poseStale[i] = false;
+            if (GodotObject.IsInstanceValid(_sections[i])) _sections[i].Transform = Conv.SectionLocal(Model.Sections[i]);
+        }
     }
 
     /// <summary>
@@ -987,14 +1045,35 @@ public sealed partial class GridView
             _bodyXf = Body.GlobalTransform;
         }
 
-        if (_toBodyDirty)
-        {
-            _toBodyDirty = false;
-            foreach (Section s in Model.Sections)
-                _toBody[s.Id] = (s.Parent >= 0 ? _toBody[s.Parent] : Transform3D.Identity) * Conv.SectionLocal(s);
-        }
+        // (Every section's place used to be worked out again whenever any turret or gun turned: a battleship's crews
+        // turning a dozen guns each step, each followed by a look at where it now points, did that a few dozen times a
+        // step over every section; the profile had it at 2.9% of all the time sampled. Now only what moved is redone,
+        // and a section's place in the world is kept for the rest of the step.)
+        long turned = TurnedAbove(id);
+        if (_worldEpoch[id] == f && _worldAt[id] == turned) return _world[id];
+        _worldEpoch[id] = f;
+        _worldAt[id] = turned;
+        return _world[id] = _bodyXf * ToBody(id);
+    }
 
-        return _bodyXf * _toBody[id];
+    /// <summary>The last time this section or any above it turned.</summary>
+    private long TurnedAbove(int id)
+    {
+        long t = 0;
+        for (int i = id; i >= 0; i = Model.Sections[i].Parent)
+            if (_turnedAt[i] > t) t = _turnedAt[i];
+        return t;
+    }
+
+    /// <summary>A section's place on the body, worked out again only when it or one above it has turned since.</summary>
+    private Transform3D ToBody(int id)
+    {
+        long turned = TurnedAbove(id);
+        if (_toBodyAt[id] == turned) return _toBody[id];
+        Section s = Model.Sections[id];
+        _toBody[id] = (s.Parent >= 0 ? ToBody(s.Parent) : Transform3D.Identity) * Conv.SectionLocal(s);
+        _toBodyAt[id] = turned;
+        return _toBody[id];
     }
 
     /// <summary>Whether a ray passes close enough to a section's blocks to be worth walking through them.</summary>

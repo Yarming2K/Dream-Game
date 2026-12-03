@@ -260,8 +260,8 @@ public partial class VehicleBody
             Piece(b.Center.G(), buoyant, b.Bulk, b.HeightM);
         }
 
-        ApplyCentralForce(force);
-        ApplyTorque(torque);
+        Push(force);
+        Twist(torque);
         Submerged = total > 0 ? under / total : 0;
         _yawDamp = yawDamp;
 
@@ -272,7 +272,7 @@ public partial class VehicleBody
             float k = IsNaval
                 ? _hullK * Mathf.Clamp(under * Hydro.WaterDensity / Mathf.Max(Mass, 1f), 0, 1.3f)
                 : 0.5f * Hydro.WaterDensity * 0.8f * _beamM * _heightM * Mathf.Min(Submerged * 2f, 1f);
-            ApplyCentralForce(-fwd * (k * vf * Mathf.Abs(vf)));
+            Push(-fwd * (k * vf * Mathf.Abs(vf)));
         }
 
         FloodTick(dt, xf);
@@ -384,7 +384,7 @@ public partial class VehicleBody
             // part pushes through the water's resistance to turning; the second makes up the difference.
             float yawRate = AngularVelocity.Y;
             float torque = Mathf.Clamp(target * _yawDamp + (target - yawRate) * _yawInertia * 6f, -_yawInertia * 0.6f, _yawInertia * 0.6f);
-            ApplyTorque(Vector3.Up * torque * Mathf.Max(authority, 0.2f));
+            Twist(Vector3.Up * torque * Mathf.Max(authority, 0.2f));
         }
 
         if (IsSubmarine) DepthControl(dt, vf, up);
@@ -410,7 +410,7 @@ public partial class VehicleBody
             if (PlanesAlive > 0 && Submerged > 0.3f)
             {
                 float lift = Mathf.Min(PlanesAlive * 0.5f * Hydro.WaterDensity * 0.25f * 1.5f * vf * vf, Mass * GunMath.Gravity * 0.05f);
-                ApplyCentralForce(Vector3.Down * Mathf.Clamp(e * 2f, -1f, 1f) * lift);
+                Push(Vector3.Down * Mathf.Clamp(e * 2f, -1f, 1f) * lift);
             }
         }
 
@@ -420,7 +420,7 @@ public partial class VehicleBody
             Vector3 tilt = up.Cross(Vector3.Up);
             Vector3 w = AngularVelocity;
             Vector3 rollPitch = w - up * w.Dot(up);
-            ApplyTorque((tilt * 1.5f - rollPitch * 1.2f) * _yawInertia * 0.5f);
+            Twist((tilt * 1.5f - rollPitch * 1.2f) * _yawInertia * 0.5f);
         }
     }
 

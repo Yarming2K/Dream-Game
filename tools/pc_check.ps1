@@ -100,10 +100,14 @@ foreach ($r in $runs) {
     if ($folder -and (Test-Path "$($folder.FullName)\summary.txt")) {
         # (The game writes UTF-8; Windows PowerShell reads it as something else unless told.)
         $report.Add((Get-Content -Encoding UTF8 "$($folder.FullName)\summary.txt") -join "`n")
-        $csv = Import-Csv -Encoding UTF8 "$($folder.FullName)\bench.csv"
+        # (Column names must differ in more than capitals: PowerShell reads "upkeep_ms" and "Upkeep_ms" as one name and
+        # refuses the whole file, which is why the bec605d report had no averages.)
+        $csv = $null
+        try { $csv = Import-Csv -Encoding UTF8 "$($folder.FullName)\bench.csv" -ErrorAction Stop }
+        catch { $report.Add("Averages: couldn't read bench.csv ($($_.Exception.Message))") }
         if ($csv) {
             # Where a frame's time goes (the game's frame clock), then what was on screen.
-            $cols = "frame_ms", "physics_steps", "engine_ms", "physics_code_ms", "queued_ms", "frame_code_ms", "frame_queued_ms", "upkeep_ms", "draw_cpu_ms", "render_ms", "draw_gpu_ms", "between_ms", "other_ms", "gc_ms", "draw_calls", "objects", "nodes", "shells", "vehicles"
+            $cols = "frame_ms", "physics_steps", "engine_ms", "physics_code_ms", "queued_ms", "frame_code_ms", "frame_queued_ms", "frame_upkeep_ms", "draw_cpu_ms", "render_ms", "draw_gpu_ms", "between_ms", "other_ms", "gc_ms", "draw_calls", "objects", "nodes", "shells", "vehicles"
             $avg = foreach ($c in $cols) { "$c " + [math]::Round(($csv | Measure-Object -Property $c -Average).Average, 2) }
             $report.Add("Averages: " + ($avg -join ", ") + "; worst frame_ms " + [math]::Round(($csv | Measure-Object -Property frame_ms -Maximum).Maximum, 1))
         }

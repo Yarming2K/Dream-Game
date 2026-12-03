@@ -39,7 +39,7 @@ public partial class TestRange
         _benchDir = Bench.Folder();
         // Per frame, from the frame clock (see FrameClock): physics steps, the physics engine, the game's physics code,
         // its per-frame code, drawing on the processor and on the graphics card, and garbage collection.
-        _benchCsv = new StringBuilder("t,fps,frame_ms,physics_steps,engine_ms,physics_code_ms,queued_ms,frame_code_ms,frame_queued_ms,upkeep_ms,draw_cpu_ms,render_ms,draw_gpu_ms,between_ms,other_ms,gc_ms," +
+        _benchCsv = new StringBuilder("t,fps,frame_ms,physics_steps,engine_ms,physics_code_ms,queued_ms,frame_code_ms,frame_queued_ms,frame_upkeep_ms,draw_cpu_ms,render_ms,draw_gpu_ms,between_ms,other_ms,gc_ms," +
                                       "draw_calls,objects,triangles_m,vehicles,awake_bodies,shapes,collider_updates,shells,tracers,effects,lights,nodes,screenshot," +
                                       string.Join(",", Perf.Names.Select(n => n.Replace(' ', '_') + "_ms")) + "\n");
         for (int i = 0; i < Perf.Names.Length; i++) Perf.Take(i, out _);

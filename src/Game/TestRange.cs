@@ -1027,6 +1027,7 @@ public partial class TestRange : Node3D
         float dt = (float)delta;
         KeepKeys();
         GridView.SyncVisualRoots();
+        VehicleBody.PoseAllWheels();
         if (Bench.Active) BenchTick(dt);
         PlanProcess(dt);
         if (Mounted)

@@ -64,7 +64,7 @@ public partial class VehicleBody
         }
 
         Vector3 fwd = -GlobalTransform.Basis.Z;
-        if (_bladeDrag > 0) ApplyCentralForce(-fwd * _bladeDrag);
+        if (_bladeDrag > 0) Push(-fwd * _bladeDrag);
 
         _bladeClock += dt;
         if (_bladeClock < 0.1f) return;

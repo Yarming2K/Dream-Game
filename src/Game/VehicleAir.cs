@@ -422,8 +422,8 @@ public partial class VehicleBody
         }
 
         if (wings > 0) meanAlpha /= wings;
-        ApplyCentralForce(force);
-        ApplyTorque(torque);
+        Push(force);
+        Twist(torque);
     }
 
     /// <summary>Drag on the body itself, by direction: nose-on it's sleek, side-on and flat-on it's a slab.</summary>
@@ -433,7 +433,7 @@ public partial class VehicleBody
         float vf = vel.Dot(fwd), vs = vel.Dot(right), vu = vel.Dot(up);
         float k = 0.5f * Aero.AirDensity;
         float topCd = FlightMode == MobilityMode.Plane ? 0.15f : 0.8f;
-        ApplyCentralForce(-(fwd * (Analysis.DragArea * vf * Mathf.Abs(vf)) + right * (_sideArea * 0.6f * vs * Mathf.Abs(vs)) +
+        Push(-(fwd * (Analysis.DragArea * vf * Mathf.Abs(vf)) + right * (_sideArea * 0.6f * vs * Mathf.Abs(vs)) +
                             up * (_topArea * topCd * vu * Mathf.Abs(vu))) * k);
     }
 
@@ -520,7 +520,7 @@ public partial class VehicleBody
     private void Turn(Vector3 axisWorld, float wantRate, float rate, float inertia, float authority, float gain = 5f)
     {
         float torque = Mathf.Clamp((wantRate - rate) * inertia * gain, -authority, authority);
-        ApplyTorque(axisWorld * torque);
+        Twist(axisWorld * torque);
     }
 
     /// <summary>
@@ -669,7 +669,7 @@ public partial class VehicleBody
         bool parked = OnGround && Mathf.Abs(PlayerInput.Lift) < 0.01f && HoldAltitude <= AltitudeM + 0.3f && vel.Y < 0.5f && HeightAboveGroundM < 0.6f;
         if (parked) thrust = Mathf.Min(thrust, Mass * GunMath.Gravity * 0.6f);
         LiftOutput = cap > 0 ? thrust / cap : 0;
-        ApplyCentralForce(up * thrust);
+        Push(up * thrust);
         foreach (ThrusterRt t in lifters) t.Output = LiftOutput;
         BurnFuel(dt, LiftOutput, lifters.Where(t => t.Info.Kind == BlockKind.JetEngine).Sum(t => JetFuel(t, LiftOutput, false)));
         _soundLoad = Mathf.Max(LiftOutput, 0.3f);
@@ -682,7 +682,7 @@ public partial class VehicleBody
             float push = t.Info.Kind == BlockKind.JetEngine ? JetPush(t, cmd, Mathf.Max(vel.Dot(dir), 0), false)
                 : Aero.PropThrust(share * cmd, Mathf.Max(vel.Dot(dir), 0), Aero.DiskArea(BladeRadius(t)));
             t.Output = cmd;
-            ApplyCentralForce(dir * push);
+            Push(dir * push);
         }
 
         // Tilt to reach the speed asked for.
@@ -708,7 +708,7 @@ public partial class VehicleBody
         Turn(fwd, Mathf.Clamp((bankWant - bank) * 3f, -1.5f, 1.5f), rates.Z, _inertia.Z, _inertia.Z * 3f * authority);
         float yawNow = AngularVelocity.Y;
         float yawTorque = Mathf.Clamp((yawRate - yawNow) * _inertia.Y * 4f, -_inertia.Y * 1.5f * authority, _inertia.Y * 1.5f * authority);
-        ApplyTorque(Vector3.Up * yawTorque);
+        Twist(Vector3.Up * yawTorque);
     }
 
     /// <summary>Airships: the telegraph sets the propellers, A / D turn it, and the gas is vented or topped up to hold the height you order.</summary>
