@@ -335,7 +335,9 @@ public partial class VehicleBody
         {
             // Spread out so a hundred vehicles spawned together don't all look round on the same step.
             _aiRetarget = 0.7f + System.Random.Shared.NextSingle() * 0.3f;
+            long p0 = Perf.Now;
             PickAiTarget();
+            _pickTicks += Perf.Now - p0;
             _crewStamp++;
         }
 

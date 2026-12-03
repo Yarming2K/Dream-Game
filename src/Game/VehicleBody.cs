@@ -525,10 +525,16 @@ public partial class VehicleBody : RigidBody3D, IGridHost
         {
             float tdt = _thinkDt;
             _thinkDt = 0;
+            _pickTicks = 0;
+            long c0 = Perf.Now;
             CrewTick(tdt);
+            long c1 = Perf.Now;
             TorpedoTick(tdt);
+            long c2 = Perf.Now;
             AiMissiles(tdt);
+            long c3 = Perf.Now;
             Aim(tdt);
+            if (Bench.Active) NoteThink(c0, c1, c2, c3, Perf.Now);
             float d = GlobalPosition.DistanceTo(WorldQuery.Viewer);
             // Picking targets and aiming 60 times a second (and up to 180 when the game falls behind and runs three
             // steps a frame) is far more than anyone can see: close up a crew thinks 30 times a second, then 20, then
@@ -569,6 +575,23 @@ public partial class VehicleBody : RigidBody3D, IGridHost
     /// fivefold from 100 machines to 150, where the battleships join, so the summary says which designs it goes on.
     /// </summary>
     public static readonly Dictionary<string, long> AiByDesign = new();
+
+    /// <summary>
+    /// In benchmarks, each design's slowest single think and where it went (ms): the cloud's battle drill had frames with
+    /// the gunners at 45 to 50 ms after their average had come down to 5.
+    /// </summary>
+    public static readonly Dictionary<string, (double Total, double Pick, double Crew, double Torpedoes, double Missiles, double Aim)> SlowestThink = new();
+
+    /// <summary>Time spent picking a target in this think (Perf ticks).</summary>
+    private long _pickTicks;
+
+    private void NoteThink(long c0, long c1, long c2, long c3, long c4)
+    {
+        double total = Perf.Ms(c4 - c0);
+        if (SlowestThink.TryGetValue(ShortName, out var was) && was.Total >= total) return;
+        double pick = Perf.Ms(_pickTicks);
+        SlowestThink[ShortName] = (total, pick, Perf.Ms(c1 - c0 - _pickTicks), Perf.Ms(c2 - c1), Perf.Ms(c3 - c2), Perf.Ms(c4 - c3));
+    }
 
     /// <summary>For comparing in benchmarks (--old-parking): parking only beyond 120 m of the camera, as before.</summary>
     public static bool OldParking;

@@ -267,6 +267,8 @@ public partial class TestRange
         if (_benchT < BenchWarmup)
         {
             Rays.TakeCounts();
+            // (Not the first thinks, which include the code being compiled.)
+            VehicleBody.SlowestThink.Clear();
             return;
         }
 
@@ -432,6 +434,11 @@ public partial class TestRange
                     VehicleBody.AiByDesign.OrderByDescending(k => k.Value).Take(10)
                         .Select(k => $"{k.Key} {100.0 * k.Value / Math.Max(all, 1):0}% ({count.GetValueOrDefault(k.Key)})")));
             }
+
+            if (VehicleBody.SlowestThink.Count > 0)
+                s.AppendLine("Slowest single think by design (ms: picking a target, the rest of the crew's work (firing, watching the sky), torpedoes, missiles, aiming): " +
+                             string.Join(" · ", VehicleBody.SlowestThink.OrderByDescending(k => k.Value.Total).Take(6).Select(k =>
+                                 $"{k.Key} {k.Value.Total:0.0} ({k.Value.Pick:0.0}, {k.Value.Crew:0.0}, {k.Value.Torpedoes:0.0}, {k.Value.Missiles:0.0}, {k.Value.Aim:0.0})")));
 
             if (_benchRays.Count > 0 && _benchRaySeconds > 0)
                 s.AppendLine("Physics ray queries a second, by who asked: " +

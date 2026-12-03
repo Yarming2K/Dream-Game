@@ -24,6 +24,9 @@ public static class Perf
 
     public static long Now => Stopwatch.GetTimestamp();
 
+    /// <summary>Milliseconds in a span of <see cref="Now"/> ticks.</summary>
+    public static double Ms(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
+
     /// <summary>Adds the time since <paramref name="started"/> (from <see cref="Now"/>) to a counter.</summary>
     public static void Add(int counter, long started)
     {
