@@ -562,7 +562,12 @@ public sealed partial class GridView
             // done close up still needs its far model redone.)
             v.RebuildVisual(c, share: why == Wait.Fresh, initial: why != Wait.Damage);
             c.VisualDirty = false;
-            if ((System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0 / System.Diagnostics.Stopwatch.Frequency > budgetMs) break;
+            if ((System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0 / System.Diagnostics.Stopwatch.Frequency > budgetMs) return;
+        }
+
+        // Then big machines' far models, a piece at a time, in what's left of the budget.
+        while ((System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0 / System.Diagnostics.Stopwatch.Frequency < budgetMs && BuildOneFar())
+        {
         }
     }
 
@@ -727,6 +732,9 @@ public sealed partial class GridView
             GeometryInstance3D g = Weathered(piece.Instance());
             ApplyNear(g, NearEnd(c.Section, tier));
             c.Node.AddChild(g);
+            // A mesh nobody else will share: its C# handle let go now (the instance keeps the mesh), not on the
+            // finalizer thread later.
+            if (made == null) baked.Dispose();
         }
 
         if (surface.Count > 0)
@@ -738,6 +746,7 @@ public sealed partial class GridView
                 GeometryInstance3D g = Weathered(piece.Instance());
                 ApplyNear(g, NearEnd(c.Section, Tier.Normal));
                 c.Node.AddChild(g);
+                if (made == null) piece.Res.Dispose();
             }
 
         if (made != null) _shared.Chunks[c.Key] = made;
@@ -816,15 +825,7 @@ public sealed partial class GridView
             }
         }
 
-        var arrays = new Godot.Collections.Array();
-        arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = verts;
-        arrays[(int)Mesh.ArrayType.Normal] = norms;
-        arrays[(int)Mesh.ArrayType.Color] = cols;
-        arrays[(int)Mesh.ArrayType.Index] = idx;
-        var mesh2 = new ArrayMesh();
-        mesh2.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-        return mesh2;
+        return MeshMaker.Make(verts, norms, cols, idx);
     }
 
     /// <summary>How worn and how muddy this machine is (the shader's per-instance settings).</summary>

@@ -274,7 +274,12 @@ public static class Terrain
         {
             if (done++ >= 4) break;
             _drawDirty.Remove(t);
-            if (_meshes[t] != null && GodotObject.IsInstanceValid(_meshes[t])) _meshes[t].Mesh = BuildTileMesh(t % Tiles, t / Tiles);
+            if (_meshes[t] != null && GodotObject.IsInstanceValid(_meshes[t]))
+            {
+                // (The tile keeps its mesh; the C# handle is let go now rather than on the finalizer thread.)
+                using ArrayMesh tile = BuildTileMesh(t % Tiles, t / Tiles);
+                _meshes[t].Mesh = tile;
+            }
         }
     }
 
@@ -470,15 +475,7 @@ void fragment() {
             idx[k++] = c;
         }
 
-        var arrays = new Godot.Collections.Array();
-        arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = verts;
-        arrays[(int)Mesh.ArrayType.Normal] = normals;
-        arrays[(int)Mesh.ArrayType.Color] = colors;
-        arrays[(int)Mesh.ArrayType.Index] = idx;
-        var mesh = new ArrayMesh();
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-        return mesh;
+        return MeshMaker.Make(verts, normals, colors, idx);
     }
 }
 

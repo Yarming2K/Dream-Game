@@ -156,39 +156,89 @@ public sealed partial class GridView
     private void BuildAllFar()
     {
         if (!_lod) return;
+        // A big machine the game spawns (a battleship: 150,000 blocks) has its far model built a piece at a time over the
+        // next frames, within Pump's budget, like its detailed meshes: built at once it was most of a 1.3 s stall when
+        // the battleships arrived in the big drill (the owner's PC; 1.5 s each in a cloud run, nearly all far model).
+        bool spread = SpreadBigBuilds && Model.Blocks.Count >= SpreadFarBlocks;
         // Each section's own blocks, sorted out once: a battleship has 125 sections (its turrets and guns), and each
         // looking through all of the ship's blocks, six times over (a pass per face direction), took most of a second.
         Dictionary<int, List<BlockInstance>> bySection = null;
         foreach (Section s in Model.Sections)
         {
             if (_chunked[s.Id]) continue;
-            ArrayMesh mesh = null;
-            if (_shared != null && _shared.Far.TryGetValue(s.Id, out ArrayMesh cached)) mesh = cached;
-            else
+            if (_shared != null && _shared.Far.TryGetValue(s.Id, out ArrayMesh cached))
             {
-                bySection ??= BlocksBySection();
-                mesh = BuildFarMesh(s.Id, bySection.TryGetValue(s.Id, out List<BlockInstance> own) ? own : new List<BlockInstance>());
-                if (_shared != null) _shared.Far[s.Id] = mesh;
+                SetFar(s.Id, cached);
+                continue;
             }
 
+            bySection ??= BlocksBySection();
+            List<BlockInstance> own = bySection.TryGetValue(s.Id, out List<BlockInstance> l) ? l : new List<BlockInstance>();
+            if (spread)
+            {
+                FarPending.Enqueue((this, s.Id, null, own));
+                continue;
+            }
+
+            ArrayMesh mesh = BuildFarMesh(s.Id, own);
+            if (_shared != null) _shared.Far[s.Id] = mesh;
             SetFar(s.Id, mesh);
         }
 
         foreach (Chunk c in _chunks.Values)
         {
             if (!_chunked[c.Section]) continue;
-            ArrayMesh mesh;
-            if (_shared != null && _shared.ChunkFar.TryGetValue(c.Key, out ArrayMesh cached)) mesh = cached;
-            else
+            if (_shared != null && _shared.ChunkFar.TryGetValue(c.Key, out ArrayMesh cached))
             {
-                mesh = BuildFarMesh(c.Section, c.Blocks);
-                if (_shared != null) _shared.ChunkFar[c.Key] = mesh;
+                SetChunkFar(c, cached);
+                continue;
             }
 
+            if (spread)
+            {
+                FarPending.Enqueue((this, c.Section, c, null));
+                continue;
+            }
+
+            ArrayMesh mesh = BuildFarMesh(c.Section, c.Blocks);
+            if (_shared != null) _shared.ChunkFar[c.Key] = mesh;
             SetChunkFar(c, mesh);
         }
 
         _farBuiltMs = Time.GetTicksMsec();
+    }
+
+    /// <summary>How many blocks make a machine the game spawns big enough to build its far model over several frames.</summary>
+    private const int SpreadFarBlocks = 1500;
+
+    /// <summary>Far models waiting to be built: a whole section's (with its blocks) or one chunk's.</summary>
+    private static readonly Queue<(GridView View, int Section, Chunk Chunk, List<BlockInstance> Blocks)> FarPending = new();
+
+    /// <summary>Builds one waiting far model piece; false when there are none.</summary>
+    private static bool BuildOneFar()
+    {
+        while (FarPending.Count > 0)
+        {
+            (GridView v, int section, Chunk c, List<BlockInstance> blocks) = FarPending.Dequeue();
+            if (!GodotObject.IsInstanceValid(v.Body)) continue;
+            if (c == null)
+            {
+                ArrayMesh mesh = v.BuildFarMesh(section, blocks);
+                if (v._shared != null) v._shared.Far[section] = mesh;
+                v.SetFar(section, mesh);
+            }
+            else
+            {
+                if (!v._chunks.ContainsKey(c.Key)) continue;
+                ArrayMesh mesh = v.BuildFarMesh(c.Section, c.Blocks);
+                if (v._shared != null) v._shared.ChunkFar[c.Key] = mesh;
+                v.SetChunkFar(c, mesh);
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     private void SetChunkFar(Chunk c, ArrayMesh mesh)
@@ -422,15 +472,7 @@ public sealed partial class GridView
 
         Perf.Add(Perf.Visuals, started);
         if (idx.Count == 0) return null;
-        var arrays = new Godot.Collections.Array();
-        arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = verts.ToArray();
-        arrays[(int)Mesh.ArrayType.Normal] = norms.ToArray();
-        arrays[(int)Mesh.ArrayType.Color] = cols.ToArray();
-        arrays[(int)Mesh.ArrayType.Index] = idx.ToArray();
-        var result = new ArrayMesh();
-        result.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-        return result;
+        return MeshMaker.Make(verts.ToArray(), norms.ToArray(), cols.ToArray(), idx.ToArray());
     }
 
     private const float CS = Conv.CS;

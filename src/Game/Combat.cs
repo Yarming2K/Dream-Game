@@ -79,6 +79,9 @@ public partial class Combat : Node3D
     private readonly List<IGridHost> _near = new();
     private TracerBatch _tracers;
     private PhysicsRayQueryParameters3D _bodyQuery;
+    private Godot.Collections.Array<Rid> _bodyIgnoreList;
+    private bool _bodyIgnoring;
+    private Rid _bodyIgnored;
 
     /// <summary>Shells, bullets and rockets in flight right now.</summary>
     public int ShellCount => _shells.Count;
@@ -262,7 +265,16 @@ public partial class Combat : Node3D
             _bodyQuery ??= new PhysicsRayQueryParameters3D { CollisionMask = GridRegistry.Layers.Characters | GridRegistry.Layers.Targets };
             _bodyQuery.From = from;
             _bodyQuery.To = to;
-            _bodyQuery.Exclude = p.Ignore.IsValid ? new Godot.Collections.Array<Rid> { p.Ignore } : null;
+            // (One exclusion list kept and refilled: a new one for each shell was garbage for the finalizer thread.)
+            if (p.Ignore.IsValid != _bodyIgnoring || p.Ignore.IsValid && p.Ignore != _bodyIgnored)
+            {
+                _bodyIgnoreList ??= new Godot.Collections.Array<Rid>();
+                _bodyIgnoreList.Clear();
+                if (p.Ignore.IsValid) _bodyIgnoreList.Add(p.Ignore);
+                _bodyQuery.Exclude = _bodyIgnoreList;
+                _bodyIgnoring = p.Ignore.IsValid;
+                _bodyIgnored = p.Ignore;
+            }
             hitBody = Rays.Cast(GetWorld3D().DirectSpaceState, _bodyQuery, "shells near people", out bodyHit, collider: true);
         }
 

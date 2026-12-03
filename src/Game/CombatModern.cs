@@ -114,7 +114,6 @@ public partial class Combat
             _bodyQuery ??= new PhysicsRayQueryParameters3D { CollisionMask = GridRegistry.Layers.Characters | GridRegistry.Layers.Targets };
             _bodyQuery.From = from;
             _bodyQuery.To = end;
-            _bodyQuery.Exclude = null;
             if (Rays.Cast(GetWorld3D().DirectSpaceState, _bodyQuery, "beam at people", out Rays.Hit hit, collider: true) && hit.Collider is IHittable person)
             {
                 Vector3 at = hit.Position;

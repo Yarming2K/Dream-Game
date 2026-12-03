@@ -537,6 +537,7 @@ public partial class VehicleBody : RigidBody3D, IGridHost
 
         if (PlayerInput.Fire) FirePlayerGuns();
         Perf.Add(Perf.Ai, t3);
+        if (Bench.Active) AiByDesign[ShortName] = AiByDesign.GetValueOrDefault(ShortName) + (Perf.Now - t3);
         long t4 = Perf.Now;
         PowerTick(dt);
         FireTick(dt);
@@ -561,6 +562,12 @@ public partial class VehicleBody : RigidBody3D, IGridHost
         MarkerTick();
         Perf.Add(Perf.Upkeep, t4);
     }
+
+    /// <summary>
+    /// The AI gunners' time by design, in benchmarks (Perf ticks): the owner's scale runs had the gunners' time jump
+    /// fivefold from 100 machines to 150, where the battleships join, so the summary says which designs it goes on.
+    /// </summary>
+    public static readonly Dictionary<string, long> AiByDesign = new();
 
     /// <summary>For comparing in benchmarks (--old-parking): parking only beyond 120 m of the camera, as before.</summary>
     public static bool OldParking;

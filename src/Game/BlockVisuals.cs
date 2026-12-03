@@ -554,16 +554,7 @@ public static class BlockVisuals
             idx[t + 2] = s.Indices[t + 1];
         }
 
-        var arrays = new Godot.Collections.Array();
-        arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = verts;
-        arrays[(int)Mesh.ArrayType.Normal] = normals;
-        arrays[(int)Mesh.ArrayType.Color] = colors;
-        arrays[(int)Mesh.ArrayType.TexUV2] = uv2;
-        arrays[(int)Mesh.ArrayType.Index] = idx;
-        var mesh = new ArrayMesh();
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-        return mesh;
+        return MeshMaker.Make(verts, normals, colors, idx, uv2: uv2);
     }
 
     /// <summary>

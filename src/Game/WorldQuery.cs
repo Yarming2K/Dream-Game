@@ -151,11 +151,11 @@ public static class WorldQuery
         }
 
         if (context == null || !context.IsInsideTree()) return false;
-        _query ??= new PhysicsRayQueryParameters3D();
+        // (Mask set once, and the exclusion list never touched: setting it, even to nothing, makes a new Godot Array
+        // each time, and this runs for every crew's every look past scenery.)
+        _query ??= new PhysicsRayQueryParameters3D { CollisionMask = GridRegistry.Layers.World };
         _query.From = from;
         _query.To = to;
-        _query.CollisionMask = GridRegistry.Layers.World;
-        _query.Exclude = null;
         if (!Rays.Cast(context.GetWorld3D().DirectSpaceState, _query, "ground near scenery", out Rays.Hit hit)) return false;
         point = hit.Position;
         normal = hit.Normal;

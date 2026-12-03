@@ -565,16 +565,7 @@ public partial class WorldGround : Node3D
                 continue;
             }
 
-            var arrays = new Godot.Collections.Array();
-            arrays.Resize((int)Mesh.ArrayType.Max);
-            arrays[(int)Mesh.ArrayType.Vertex] = r.arrays.V;
-            arrays[(int)Mesh.ArrayType.Normal] = r.arrays.N;
-            arrays[(int)Mesh.ArrayType.Color] = r.arrays.C;
-            arrays[(int)Mesh.ArrayType.TexUV] = r.arrays.Uv;
-            arrays[(int)Mesh.ArrayType.TexUV2] = r.arrays.Uv2;
-            arrays[(int)Mesh.ArrayType.Index] = r.arrays.I;
-            var mesh = new ArrayMesh();
-            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+            ArrayMesh mesh = MeshMaker.Make(r.arrays.V, r.arrays.N, r.arrays.C, r.arrays.I, r.arrays.Uv, r.arrays.Uv2);
             if (c.Mesh == null)
             {
                 c.Mesh = new MeshInstance3D

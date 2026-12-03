@@ -420,6 +420,19 @@ public partial class TestRange
                              $"{_benchCounts.Average(x => x.awake):0} bodies awake, {_benchCounts.Average(x => x.shapes):0} collision shapes, " +
                              $"{_benchCounts.Average(x => x.colliderUpdates):0.0} collider updates a second");
             if (worst.heavy != "") s.AppendLine($"Heaviest near the camera then: {worst.heavy}");
+            if (VehicleBody.AiByDesign.Count > 0)
+            {
+                // (Counted from the start, warm-up included; as shares of the whole, by design, with how many there were.)
+                double all = VehicleBody.AiByDesign.Values.Sum();
+                var count = new Dictionary<string, int>();
+                foreach (IGridHost h in GridRegistry.Hosts)
+                    if (h is VehicleBody v)
+                        count[v.ShortName] = count.GetValueOrDefault(v.ShortName) + 1;
+                s.AppendLine("AI gunners' time by design (share of it, and how many at the end): " + string.Join(" · ",
+                    VehicleBody.AiByDesign.OrderByDescending(k => k.Value).Take(10)
+                        .Select(k => $"{k.Key} {100.0 * k.Value / Math.Max(all, 1):0}% ({count.GetValueOrDefault(k.Key)})")));
+            }
+
             if (_benchRays.Count > 0 && _benchRaySeconds > 0)
                 s.AppendLine("Physics ray queries a second, by who asked: " +
                              string.Join(" · ", _benchRays.OrderByDescending(r => r.Value).Select(r => $"{r.Key} {r.Value / (double)_benchRaySeconds:0}")));

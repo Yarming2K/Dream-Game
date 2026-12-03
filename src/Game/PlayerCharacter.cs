@@ -481,13 +481,18 @@ public partial class PlayerCharacter : CharacterBody3D, ICharacter
         if (!show && Current.IsWelder == false) WeldStatus = (WeldState.Nothing, 0, null);
     }
 
+    private PhysicsRayQueryParameters3D _lookQuery;
+
     /// <summary>The friendly vehicle the player is looking at, if it's close enough to get into.</summary>
     public VehicleBody LookedAtVehicle(float range)
     {
         Vector3 from = Camera.GlobalPosition;
         Vector3 to = from - Camera.GlobalTransform.Basis.Z * range;
-        var q = PhysicsRayQueryParameters3D.Create(from, to, GridRegistry.Layers.Vehicles, new Godot.Collections.Array<Rid> { GetRid() });
-        return Rays.Cast(GetWorld3D().DirectSpaceState, q, "player looking", out Rays.Hit hit, collider: true) ? VehicleBody.HostOf(hit.Collider) as VehicleBody : null;
+        // (One query kept: a new one and its exclusion list every frame were garbage for .NET's finalizer thread.)
+        _lookQuery ??= new PhysicsRayQueryParameters3D { CollisionMask = GridRegistry.Layers.Vehicles, Exclude = new Godot.Collections.Array<Rid> { GetRid() } };
+        _lookQuery.From = from;
+        _lookQuery.To = to;
+        return Rays.Cast(GetWorld3D().DirectSpaceState, _lookQuery, "player looking", out Rays.Hit hit, collider: true) ? VehicleBody.HostOf(hit.Collider) as VehicleBody : null;
     }
 
     // ---------- Damage ----------
